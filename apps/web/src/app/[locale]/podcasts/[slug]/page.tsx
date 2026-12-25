@@ -7,6 +7,7 @@ import { EpisodeCard } from '@/components/episode-card';
 import { CategoryChips } from '@/components/category-chips';
 import { ExpandableDescription } from '@/components/expandable-description';
 import { ShareInMessageButton } from '@/components/share-in-message-button';
+import { PodcastArtwork } from '@/components/podcast-artwork';
 
 const API = (process.env.API_BASE_URL ?? process.env.NEXT_PUBLIC_API_BASE_URL ?? 'http://localhost:4000/api/v1').replace(/\/$/, '');
 type Podcast = {
@@ -47,7 +48,7 @@ export default async function PodcastPage({ params }: { params: Promise<{ locale
     <main className="listener-page">
       <Link className="listener-back" href={`/${locale}/explore`}>{t('explore')}</Link>
       <header className="detail-header">
-        {p.coverImageUrl ? <img src={p.coverImageUrl} alt="" /> : <div className="detail-placeholder">C.</div>}
+        <PodcastArtwork src={p.coverImageUrl} source="podcast" fallback={<div className="detail-placeholder">C.</div>} />
         <div>
           <span className="listener-eyebrow">{t('eyebrow')}</span>
           <h1>{p.title}</h1>

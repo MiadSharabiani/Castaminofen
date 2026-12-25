@@ -13,9 +13,93 @@ vi.mock('bullmq', () => ({
 }));
 
 import { DiscoveryService } from './discovery.service';
-import { DiscoverySourceType } from '../generated/prisma/enums';
+import {
+  DiscoverySourceType,
+  DiscoveredPodcastStatus,
+  PersianLanguageClassification
+} from '../generated/prisma/enums';
 
 describe('DiscoveryService', () => {
+  it('paginates candidates at the database level with filters and search', async () => {
+    const prisma = {
+      discoveredPodcast: {
+        findMany: vi.fn().mockResolvedValue([{ id: 'candidate-1' }]),
+        count: vi.fn().mockResolvedValue(51)
+      }
+    };
+    const service = new DiscoveryService(prisma as never);
+    await expect(service.candidates({
+      page: 2,
+      pageSize: 50,
+      q: 'فارسی',
+      status: DiscoveredPodcastStatus.REVIEW,
+      classification: PersianLanguageClassification.DEFINITE_PERSIAN
+    })).resolves.toMatchObject({
+      items: [{ id: 'candidate-1' }],
+      page: 2,
+      pageSize: 50,
+      total: 51,
+      totalPages: 2
+    });
+    expect(prisma.discoveredPodcast.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      skip: 50,
+      take: 50,
+      where: expect.objectContaining({
+        status: DiscoveredPodcastStatus.REVIEW,
+        languageClassification: PersianLanguageClassification.DEFINITE_PERSIAN,
+        OR: expect.any(Array)
+      })
+    }));
+    expect(prisma.discoveredPodcast.count).toHaveBeenCalledWith({
+      where: expect.objectContaining({ status: DiscoveredPodcastStatus.REVIEW })
+    });
+  });
+
+  it('forces review-queue status while preserving pagination', async () => {
+    const prisma = {
+      discoveredPodcast: {
+        findMany: vi.fn().mockResolvedValue([]),
+        count: vi.fn().mockResolvedValue(0)
+      }
+    };
+    const service = new DiscoveryService(prisma as never);
+    await expect(service.reviewQueue({ page: 1, pageSize: 25 })).resolves.toMatchObject({
+      totalPages: 0
+    });
+    expect(prisma.discoveredPodcast.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      skip: 0,
+      take: 25,
+      where: { status: DiscoveredPodcastStatus.REVIEW }
+    }));
+  });
+
+  it('applies duplicate criteria together with search and filters', async () => {
+    const prisma = {
+      discoveredPodcast: {
+        findMany: vi.fn().mockResolvedValue([]),
+        count: vi.fn().mockResolvedValue(0)
+      }
+    };
+    const service = new DiscoveryService(prisma as never);
+    await service.duplicates({ page: 1, pageSize: 25, q: 'test', sourceId: 'source-1' });
+    expect(prisma.discoveredPodcast.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: {
+        AND: [
+          expect.objectContaining({
+            sourceId: 'source-1',
+            OR: expect.any(Array)
+          }),
+          {
+            OR: [
+              { status: DiscoveredPodcastStatus.DUPLICATE },
+              { duplicateOfId: { not: null } }
+            ]
+          }
+        ]
+      }
+    }));
+  });
+
   it('returns real discovery overview counts', async () => {
     const prisma = {
       discoveredPodcast: {

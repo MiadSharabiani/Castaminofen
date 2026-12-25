@@ -6,6 +6,7 @@ import { CategoryChips } from '@/components/category-chips';
 import { useEffect, useState, type FormEvent } from 'react';
 import { authenticatedRequest } from '@/lib/auth-api';
 import { useTranslations } from 'next-intl';
+import { PodcastArtwork } from '@/components/podcast-artwork';
 
 type Person = { id: string; displayName: string; handle: string | null; bio: string | null; avatarKey: string | null; score?: number; sharedInterests?: number; reason?: string };
 type Podcast = { id: string; title: string; slug: string; author: string | null; coverImageUrl: string | null; totalEpisodes: number; reason?: string; matchedCategories?: { name: string; slug: string }[] };
@@ -86,7 +87,7 @@ export function SocialDiscovery({ locale }: { locale: string }) {
       </div>
       <div className="social-discovery-block">
         <div className="listener-section-title"><div><span>{t('forYourInterests')}</span><h3>{t('recommendedPodcasts')}</h3></div></div>
-        <div className="media-rail social-discovery-podcast-rail">{podcasts.map((podcast) => <Link key={podcast.id} href={`/${locale}/podcasts/${podcast.slug}`} className="social-discovery-podcast-card"><span className="social-discovery-podcast-card__art">{podcast.coverImageUrl?<img src={podcast.coverImageUrl} alt="" loading="lazy"/>:<AudioLines size={22}/>}</span><strong>{podcast.title}</strong><span>{podcast.author ?? t('podcast')} · {podcast.totalEpisodes} {t('episodes')}</span>{podcast.matchedCategories?.length?<small>{podcast.matchedCategories.map((c) => c.name).join(' · ')}</small>:null}</Link>)}</div>
+        <div className="media-rail social-discovery-podcast-rail">{podcasts.map((podcast) => <Link key={podcast.id} href={`/${locale}/podcasts/${podcast.slug}`} className="social-discovery-podcast-card"><span className="social-discovery-podcast-card__art"><PodcastArtwork src={podcast.coverImageUrl} source="podcast" loading="lazy" fallback={<AudioLines size={22}/>} /></span><strong>{podcast.title}</strong><span>{podcast.author ?? t('podcast')} · {podcast.totalEpisodes} {t('episodes')}</span>{podcast.matchedCategories?.length?<small>{podcast.matchedCategories.map((c) => c.name).join(' · ')}</small>:null}</Link>)}</div>
         {!podcasts.length ? <p className="social-discovery-empty">{fa?'پیشنهاد پادکست به‌زودی اینجا نمایش داده می‌شود.':'Podcast recommendations will appear here soon.'}</p> : null}
       </div>
       <div className="social-discovery-block">

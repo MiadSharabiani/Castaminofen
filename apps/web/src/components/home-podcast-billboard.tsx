@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowUpLeft, ArrowUpRight, ChevronLeft, ChevronRight, Headphones, Sparkles, TrendingUp } from 'lucide-react';
 import type { CatalogPodcast } from '@/lib/catalog';
+import { PodcastArtwork } from '@/components/podcast-artwork';
 
 type Props = {
   popularPodcasts: CatalogPodcast[];
@@ -118,7 +119,7 @@ export function HomePodcastBillboard({
               <div className="home-podcast-billboard__spotlight-art" key={active.id}>
                 <div className="home-podcast-billboard__art-glow" />
                 <Link href={`/${locale}/podcasts/${active.slug}`} className="home-podcast-billboard__cover" aria-label={active.title}>
-                  {active.coverImageUrl ? <img src={active.coverImageUrl} alt="" decoding="async" /> : <span><Headphones size={56} /><b>C.</b></span>}
+                  <PodcastArtwork src={active.coverImageUrl} source="podcast" decoding="async" fallback={<span><Headphones size={56} /><b>C.</b></span>} />
                 </Link>
                 <div className="home-podcast-billboard__floating-note"><Headphones size={14} /> {active.totalEpisodes.toLocaleString(locale)} {isFa ? 'قسمت منتشرشده' : 'published episodes'}</div>
               </div>
@@ -197,7 +198,7 @@ export function HomePodcastRankingRail({
               <Link className="home-podcast-ranking__card" href={`/${locale}/podcasts/${podcast.slug}`} key={podcast.id}>
                 <span className="home-podcast-ranking__position">{String(index + 1).padStart(2, '0')}</span>
                 <span className="home-podcast-ranking__cover">
-                  {podcast.coverImageUrl ? <img src={podcast.coverImageUrl} alt="" loading="lazy" decoding="async" /> : <Headphones size={24} />}
+                  <PodcastArtwork src={podcast.coverImageUrl} source="podcast" loading="lazy" decoding="async" fallback={<Headphones size={24} />} />
                 </span>
                 <span className="home-podcast-ranking__meta"><b>{podcast.title}</b><small>{podcast.author || (isFa ? 'پادکست' : 'Podcast')}</small></span>
                 <span className="home-podcast-ranking__rank-mark" aria-hidden="true">↗</span>

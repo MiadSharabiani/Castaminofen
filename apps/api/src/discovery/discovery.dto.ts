@@ -8,6 +8,7 @@ import {
   DiscoveredPodcastStatus,
   PersianLanguageClassification
 } from '../generated/prisma/enums';
+import { PaginationQueryDto } from '../common/dto/pagination-query.dto';
 
 export class CreateDiscoverySourceDto {
   @IsString() @Matches(/^[a-z][a-z0-9_-]{1,79}$/) key!: string;
@@ -23,9 +24,7 @@ export class UpdateDiscoverySourceDto {
   @IsOptional() @IsObject() configuration?: Record<string, unknown>;
 }
 
-export class CandidateQueryDto {
-  @IsOptional() @Type(() => Number) @IsInt() @Min(1) page?: number;
-  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) pageSize?: number;
+export class CandidateQueryDto extends PaginationQueryDto {
   @IsOptional() @IsString() @MaxLength(200) q?: string;
   @IsOptional() @IsEnum(DiscoveredPodcastStatus) status?: DiscoveredPodcastStatus;
   @IsOptional() @IsEnum(PersianLanguageClassification) classification?: PersianLanguageClassification;

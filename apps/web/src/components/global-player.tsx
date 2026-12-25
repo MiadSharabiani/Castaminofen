@@ -33,6 +33,7 @@ import { usePlayerStore, type PlayerTrack } from '@/lib/player-store';
 import { useAuthStore } from '@/lib/auth-store';
 import { downloadEpisodeOffline, isEpisodeAvailableOffline } from '@/lib/offline-audio';
 import { useTranslations } from 'next-intl';
+import { PodcastArtwork } from '@/components/podcast-artwork';
 
 const API = (process.env.NEXT_PUBLIC_API_BASE_URL ?? 'http://localhost:4000/api/v1').replace(/\/$/, '');
 
@@ -151,7 +152,7 @@ function ProgressBar({
 }
 
 function Artwork({ track, size }: { track: PlayerTrack | null; size: 'mini' | 'hero' }) {
-  if (track?.artworkUrl) return <img src={track.artworkUrl} alt="" className={`player-art player-art--${size}`} />;
+  if (track?.artworkUrl) return <PodcastArtwork src={track.artworkUrl} source="episode" className={`player-art player-art--${size}`} fallback={<div className={`player-art player-art--${size} player-art--empty`} aria-hidden="true">♫</div>} />;
   return <div className={`player-art player-art--${size} player-art--empty`} aria-hidden="true">♫</div>;
 }
 

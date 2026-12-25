@@ -7,6 +7,7 @@ import { authenticatedRequest } from '@/lib/auth-api';
 import { useAuthStore } from '@/lib/auth-store';
 import { usePlayerStore, type PlayerTrack } from '@/lib/player-store';
 import { useTranslations } from 'next-intl';
+import { PodcastArtwork } from '@/components/podcast-artwork';
 
 type Item = { id: string; position: number; episode: { id: string; title: string; slug: string; durationSeconds?: number | null; imageUrl?: string | null; podcast: { title: string; slug?: string; coverImageUrl?: string | null } } };
 type Playlist = { id: string; title: string; description?: string | null; slug: string; visibility: 'PRIVATE' | 'UNLISTED' | 'PUBLIC'; items: Item[] };
@@ -162,7 +163,7 @@ export function PlaylistManager({ locale, id }: { locale: 'en' | 'fa'; id: strin
         <div className="playlist-search-results">{results.map((episode) => {
           const alreadyAdded = existingIds.has(episode.id);
           return <article className="playlist-search-result" key={episode.id}>
-            <div className="playlist-result-art">{(episode.imageUrl || episode.podcast.coverImageUrl) ? <img src={episode.imageUrl || episode.podcast.coverImageUrl || ''} alt="" loading="lazy" /> : <span>♫</span>}</div>
+            <div className="playlist-result-art"><PodcastArtwork src={episode.imageUrl || episode.podcast.coverImageUrl} source="episode" loading="lazy" /></div>
             <div className="playlist-result-copy"><strong>{episode.title}</strong><span>{episode.podcast.title}{episode.podcast.author ? ` · ${episode.podcast.author}` : ''}</span><small><Clock3 size={12} />{formatDuration(episode.durationSeconds)}</small></div>
             <div className="playlist-result-actions"><button type="button" className="playlist-preview-action" disabled={!episode.audioUrl} onClick={() => void previewEpisode(episode)} aria-label={t('previewEpisode')}>{currentTrackId === episode.id ? <Check size={15} /> : <Play size={15} fill="currentColor" />}{t('preview')}</button><button type="button" className="playlist-add-action" disabled={alreadyAdded || addingId === episode.id} onClick={() => void addEpisode(episode)}>{addingId === episode.id ? <LoaderCircle size={15} className="playlist-spin" /> : alreadyAdded ? <Check size={15} /> : <Plus size={15} />}{alreadyAdded ? (t('added')) : (t('add'))}</button></div>
           </article>;
@@ -171,7 +172,7 @@ export function PlaylistManager({ locale, id }: { locale: 'en' | 'fa'; id: strin
 
       <section className="listener-section playlist-order-section">
         <div className="playlist-section-heading"><div><span className="listener-eyebrow">03 / {t('playbackOrder')}</span><h2>{t('playlistEpisodes')}</h2><p className="listener-muted">{t('useTheArrowsTo')}</p></div></div>
-        <div className="playlist-order-list">{data?.items.map((item, index) => <article className="playlist-order-item" key={item.id}><span className="playlist-order-index">{String(index + 1).padStart(2, '0')}</span><div className="playlist-order-art">{(item.episode.imageUrl || item.episode.podcast.coverImageUrl) ? <img src={item.episode.imageUrl || item.episode.podcast.coverImageUrl || ''} alt="" loading="lazy" /> : <span>♫</span>}</div><Link href={`/${locale}/episodes/${item.episode.id}`} className="playlist-order-copy"><strong>{item.episode.title}</strong><span>{item.episode.podcast.title}</span></Link><span className="playlist-order-duration">{formatDuration(item.episode.durationSeconds)}</span><div className="playlist-order-actions"><button aria-label={t('moveUp')} disabled={index === 0} onClick={() => void reorder(index, -1)}>↑</button><button aria-label={t('moveDown')} disabled={index === (data?.items.length ?? 0) - 1} onClick={() => void reorder(index, 1)}>↓</button><button className="playlist-remove-action" aria-label={t('removeEpisode')} onClick={() => void remove(item.id)}>×</button></div></article>)}
+        <div className="playlist-order-list">{data?.items.map((item, index) => <article className="playlist-order-item" key={item.id}><span className="playlist-order-index">{String(index + 1).padStart(2, '0')}</span><div className="playlist-order-art"><PodcastArtwork src={item.episode.imageUrl || item.episode.podcast.coverImageUrl} source="episode" loading="lazy" /></div><Link href={`/${locale}/episodes/${item.episode.id}`} className="playlist-order-copy"><strong>{item.episode.title}</strong><span>{item.episode.podcast.title}</span></Link><span className="playlist-order-duration">{formatDuration(item.episode.durationSeconds)}</span><div className="playlist-order-actions"><button aria-label={t('moveUp')} disabled={index === 0} onClick={() => void reorder(index, -1)}>↑</button><button aria-label={t('moveDown')} disabled={index === (data?.items.length ?? 0) - 1} onClick={() => void reorder(index, 1)}>↓</button><button className="playlist-remove-action" aria-label={t('removeEpisode')} onClick={() => void remove(item.id)}>×</button></div></article>)}
           {!data?.items.length && <div className="playlist-empty-search"><Plus size={23} /><strong>{t('yourPlaylistIsEmpty')}</strong><span>{t('searchTheCatalogAbove')}</span></div>}
         </div>
       </section>

@@ -19,6 +19,12 @@ export class ApiExceptionFilter implements ExceptionFilter {
       typeof rawMessage === 'string' ? rawMessage : details ? 'Request validation failed' : 'Request failed';
     const code = HttpStatus[status] ?? 'ERROR';
 
+    if (status >= 400 && status < 500 && process.env.NODE_ENV !== 'production') {
+      this.logger.warn(
+        `${request.method} ${request.path} ${status} requestId=${request.requestId ?? 'unknown'} details=${JSON.stringify(details ?? [])}`
+      );
+    }
+
     if (status >= 500) {
 		const error = exception instanceof Error
 		? exception

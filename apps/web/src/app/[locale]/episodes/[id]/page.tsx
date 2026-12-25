@@ -7,6 +7,7 @@ import { EpisodeCommunity } from '@/components/episode-community';
 import { EpisodeReactions } from '@/components/episode-reactions';
 import { ShareInMessageButton } from '@/components/share-in-message-button';
 import { ExpandableDescription } from '@/components/expandable-description';
+import { PodcastArtwork } from '@/components/podcast-artwork';
 const API = (process.env.API_BASE_URL ?? process.env.NEXT_PUBLIC_API_BASE_URL ?? 'http://localhost:4000/api/v1').replace(/\/$/, '');
 type Episode = {
   title: string;
@@ -44,7 +45,7 @@ export default async function EpisodePage({ params, searchParams }: { params: Pr
     <main className="listener-page">
       <Link className="listener-back" href={`/${locale}/podcasts/${e.podcast.slug}`}>{t('backToPodcast', { podcast: e.podcast.title })}</Link>
       <header className="detail-header">
-        {art ? <img src={art} alt="" /> : <div className="detail-placeholder">♫</div>}
+        <PodcastArtwork src={art} source="episode" fallback={<div className="detail-placeholder">♫</div>} />
         <div>
           <span className="listener-eyebrow">{t('eyebrow')}</span>
           <h1>{e.title}</h1>

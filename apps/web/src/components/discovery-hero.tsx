@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Headphones } from 'lucide-react';
 import { useTranslations } from 'next-intl';
+import { PodcastArtwork } from '@/components/podcast-artwork';
 
 type Podcast = { id:string; title:string; slug:string; description?:string|null|undefined; author?:string|null|undefined; coverImageUrl?:string|null|undefined; totalEpisodes:number };
 type Settings = { enabled:boolean; slideCount:number; intervalMs:number; selectedPodcastSlug:string };
@@ -22,7 +23,7 @@ export function DiscoveryHero({ podcasts, locale }: { podcasts:Podcast[]; locale
  return <section className="discovery-hero" aria-label={t('popularPodcasts')} onMouseEnter={()=>setPaused(true)} onMouseLeave={()=>setPaused(false)} onFocus={()=>setPaused(true)} onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node|null))setPaused(false)}}>
   <div className="discovery-hero__slide" key={item.id}>
    <Link className="discovery-hero__art" href={`/${locale}/podcasts/${item.slug}`} aria-label={item.title}>
-    {item.coverImageUrl?<img src={item.coverImageUrl} alt={item.title}/>:<span>C.</span>}
+    <PodcastArtwork src={item.coverImageUrl} alt={item.title} source="podcast" fallback={<span>C.</span>} />
    </Link>
    <div className="discovery-hero__copy">
     <span className="listener-eyebrow"><Headphones size={14}/> {t('popularWithListeners')}</span>

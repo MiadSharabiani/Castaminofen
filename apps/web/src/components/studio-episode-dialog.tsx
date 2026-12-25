@@ -6,6 +6,7 @@ import { Dialog } from '@castaminofen/ui';
 import { formatClock } from '@/lib/player-queue';
 import { fallbackSlug, isHttpUrl, probeAudio, slugify, SLUG_RE } from '@/lib/studio-utils';
 import { authenticatedRequest } from '@/lib/auth-api';
+import { PodcastArtwork } from '@/components/podcast-artwork';
 
 export type StudioEpisode = {
   id: string;
@@ -417,7 +418,7 @@ function EpisodeForm({ mode, podcasts, organizationId, defaultPodcastId, episode
       </label>
       {editing ? (
         <label>{t('uploadEpisodeCover')}
-          {imageUrl ? <img className="studio-cover-preview" src={imageUrl} alt="" /> : null}
+          <PodcastArtwork src={imageUrl} source="episode" className="studio-cover-preview" fallback={null} />
           <input type="file" accept="image/jpeg,image/png,image/webp" disabled={uploading || busy} onChange={(e) => { const file=e.target.files?.[0]; if(file) void uploadMedia(file,'episode-cover'); e.currentTarget.value=''; }} />
           {uploading ? <small className="studio-field-hint">{t('uploadProgress', { progress: uploadProgress })}</small> : null}
         </label>

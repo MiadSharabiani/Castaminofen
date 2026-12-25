@@ -11,6 +11,7 @@ import { formatDate, formatDuration } from '@/lib/format';
 import type { CatalogEpisode } from '@/lib/catalog';
 import { usePlayerStore } from '@/lib/player-store';
 import { useTranslations } from 'next-intl';
+import { PodcastArtwork } from '@/components/podcast-artwork';
 
 type Variant = 'row' | 'vertical' | 'skeleton';
 
@@ -44,7 +45,7 @@ export function EpisodeCard({
   return (
     <article className={`episode-card${variant === 'row' ? ' episode-card--row' : ''}`}>
       <Link href={href} className="episode-card__art">
-        {art ? <img src={art} alt="" loading="lazy" decoding="async" /> : <span>♫</span>}
+        <PodcastArtwork src={art} source="episode" loading="lazy" decoding="async" />
       </Link>
       <div className="episode-card__body">
         <Link href={href}><h3 className="episode-card__title">{episode.title}</h3></Link>

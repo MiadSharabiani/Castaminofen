@@ -10,6 +10,7 @@ import { formatCount } from '@/lib/format';
 import { usePlayerStore } from '@/lib/player-store';
 import type { CatalogPodcast } from '@/lib/catalog';
 import { useTranslations } from 'next-intl';
+import { PodcastArtwork } from '@/components/podcast-artwork';
 
 type Variant = 'vertical' | 'featured' | 'compact' | 'skeleton';
 
@@ -66,7 +67,7 @@ export function PodcastCard({
   return (
     <article className={`podcast-card-v${variant === 'featured' ? ' podcast-card-v--featured' : ''}${variant === 'compact' ? ' podcast-card-v--compact' : ''}`}>
       <Link href={href} className="podcast-card-v__art" aria-hidden={false}>
-        {podcast.coverImageUrl ? <img src={podcast.coverImageUrl} alt="" loading="lazy" decoding="async" /> : <span>C.</span>}
+        <PodcastArtwork src={podcast.coverImageUrl} source="podcast" loading="lazy" decoding="async" />
       </Link>
       <div className="podcast-card-v__body">
         <Link href={href}><h3 className="podcast-card-v__title">{podcast.title}</h3></Link>

@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowUpLeft, ArrowUpRight, ChevronLeft, ChevronRight, Headphones, Sparkles } from 'lucide-react';
+import { PodcastArtwork } from '@/components/podcast-artwork';
 
 type Podcast = { id: string; title: string; slug: string; description?: string | null | undefined; author?: string | null | undefined; coverImageUrl?: string | null | undefined; totalEpisodes: number };
 
@@ -56,7 +57,7 @@ export function HomeFeaturedHero({ podcasts, locale, eyebrow, title, description
         <div className="home-featured-hero__orbit home-featured-hero__orbit--a"/><div className="home-featured-hero__orbit home-featured-hero__orbit--b"/>
         <div className="home-featured-hero__art" data-hero-reveal key={current?.id ?? 'featured-empty'}>
           {current ? <Link href={`/${locale}/podcasts/${current.slug}`} aria-label={current.title} className="home-featured-hero__cover">
-            {current.coverImageUrl ? <img src={current.coverImageUrl} alt="" decoding="async"/> : <span className="home-featured-hero__cover-fallback"><Headphones size={54}/><b>C.</b></span>}
+            <PodcastArtwork src={current.coverImageUrl} source="podcast" decoding="async" fallback={<span className="home-featured-hero__cover-fallback"><Headphones size={54}/><b>C.</b></span>} />
           </Link> : <div className="home-featured-hero__cover"><span className="home-featured-hero__cover-fallback"><Headphones size={54}/><b>C.</b></span></div>}
           {current ? <><div className="home-featured-hero__floating home-featured-hero__floating--top"><Headphones size={15}/><span>{current.totalEpisodes.toLocaleString(locale)} {isFa ? 'قسمت' : 'episodes'}</span></div>
           <div className="home-featured-hero__floating home-featured-hero__floating--bottom"><span className="home-featured-hero__sound-bars"><i/><i/><i/><i/><i/></span><span>{isFa ? 'در حال کشف' : 'DISCOVERING'}</span></div></> : null}

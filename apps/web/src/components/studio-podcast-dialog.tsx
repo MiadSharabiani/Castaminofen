@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl';
 import { Dialog } from '@castaminofen/ui';
 import { fallbackSlug, isHttpUrl, slugify, SLUG_RE } from '@/lib/studio-utils';
 import { authenticatedRequest } from '@/lib/auth-api';
+import { PodcastArtwork } from '@/components/podcast-artwork';
 
 export type StudioPodcast = {
   id: string;
@@ -224,7 +225,7 @@ function PodcastForm({ mode, locale, organizationId, podcast, busy, error, onClo
       </label>
       {editing ? (
         <label>{t('uploadCover')}
-          {cover ? <img className="studio-cover-preview" src={cover} alt="" /> : null}
+          <PodcastArtwork src={cover} source="podcast" className="studio-cover-preview" fallback={null} />
           <input type="file" accept="image/jpeg,image/png,image/webp" disabled={uploading || busy} onChange={(e) => { const file=e.target.files?.[0]; if(file) void uploadCover(file); e.currentTarget.value=''; }} />
           {uploading ? <small className="studio-field-hint">{t('uploadProgress', { progress: uploadProgress })}</small> : null}
           {cover ? <button type="button" className="ui-button ui-button--secondary ui-button--md" disabled={uploading || busy} onClick={() => void removeCover()}>{t('removeCover')}</button> : null}

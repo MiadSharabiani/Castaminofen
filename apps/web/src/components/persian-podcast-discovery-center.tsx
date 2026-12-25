@@ -24,6 +24,26 @@ type Source = {
 };
 type SourcePerformance = { key: string; name: string; _count: { candidates: number; sourceRuns: number } };
 
+export function buildDiscoveryQuery({
+  page,
+  pageSize,
+  q,
+  status,
+  classification
+}: {
+  page: number;
+  pageSize: number;
+  q: string;
+  status: string;
+  classification: string;
+}) {
+  const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+  if (q) params.set('q', q);
+  if (status) params.set('status', status);
+  if (classification) params.set('classification', classification);
+  return params.toString();
+}
+
 export function PersianPodcastDiscoveryCenter({ locale }: { locale: Locale }) {
   const fa = locale === 'fa';
   const [tab, setTab] = useState<Tab>('overview');
@@ -37,6 +57,7 @@ export function PersianPodcastDiscoveryCenter({ locale }: { locale: Locale }) {
   const [analytics, setAnalytics] = useState<Record<string, unknown>[]>([]);
   const [feeds, setFeeds] = useState<Array<Record<string, unknown>>>([]);
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
   const [pageInfo, setPageInfo] = useState({ page: 1, pageSize: 25, total: 0 });
   const [q, setQ] = useState('');
   const [status, setStatus] = useState('');
@@ -59,11 +80,8 @@ export function PersianPodcastDiscoveryCenter({ locale }: { locale: Locale }) {
       if (tab === 'sources') setSources(await authenticatedRequest<Source[]>('/discovery/sources'));
       if (tab === 'candidates' || tab === 'review' || tab === 'duplicates') {
         const path = tab === 'review' ? '/discovery/review-queue' : tab === 'duplicates' ? '/discovery/duplicates' : '/discovery/candidates';
-        const params = new URLSearchParams({ page: String(page), pageSize: '25' });
-        if (q) params.set('q', q);
-        if (status) params.set('status', status);
-        if (classification) params.set('classification', classification);
-        const result = await authenticatedRequest<{ items: Candidate[]; page: number; pageSize: number; total: number }>(`${path}?${params}`);
+        const params = buildDiscoveryQuery({ page, pageSize, q, status, classification });
+        const result = await authenticatedRequest<{ items: Candidate[]; page: number; pageSize: number; total: number; totalPages: number }>(`${path}?${params}`);
         setCandidates(result.items); setPageInfo({ page: result.page, pageSize: result.pageSize, total: result.total });
       }
       if (tab === 'runs') setRuns(await authenticatedRequest<Array<Record<string, unknown>>>('/discovery/runs'));
@@ -79,7 +97,7 @@ export function PersianPodcastDiscoveryCenter({ locale }: { locale: Locale }) {
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : (fa ? 'بارگذاری مرکز کشف ناموفق بود.' : 'Discovery center could not be loaded.'));
     } finally { setLoading(false); }
-  }, [tab, page, q, status, classification, fa]);
+  }, [tab, page, pageSize, q, status, classification, fa]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -157,15 +175,22 @@ export function PersianPodcastDiscoveryCenter({ locale }: { locale: Locale }) {
     </>}
 
     {(tab === 'candidates' || tab === 'review' || tab === 'duplicates') && <>
-      {tab !== 'duplicates' && <div className="admin-row"><input className="admin-search" value={q} onChange={(event) => setQ(event.target.value)} placeholder={fa ? 'جستجو...' : 'Search…'} />
-        <select className="admin-search" value={status} onChange={(event) => setStatus(event.target.value)}><option value="">{fa ? 'همه وضعیت‌ها' : 'All statuses'}</option><option value="REVIEW">REVIEW</option><option value="APPROVED">APPROVED</option><option value="REJECTED">REJECTED</option><option value="DUPLICATE">DUPLICATE</option></select>
-        <select className="admin-search" value={classification} onChange={(event) => setClassification(event.target.value)}><option value="">{fa ? 'همه طبقه‌ها' : 'All classifications'}</option><option value="DEFINITE_PERSIAN">DEFINITE_PERSIAN</option><option value="LIKELY_PERSIAN">LIKELY_PERSIAN</option><option value="UNCERTAIN">UNCERTAIN</option></select></div>}
+      {tab !== 'duplicates' && <div className="admin-row"><input className="admin-search" value={q} onChange={(event) => { setQ(event.target.value); setPage(1); }} placeholder={fa ? 'جستجو...' : 'Search…'} />
+        <select className="admin-search" value={status} onChange={(event) => { setStatus(event.target.value); setPage(1); }}><option value="">{fa ? 'همه وضعیت‌ها' : 'All statuses'}</option><option value="REVIEW">REVIEW</option><option value="APPROVED">APPROVED</option><option value="REJECTED">REJECTED</option><option value="DUPLICATE">DUPLICATE</option></select>
+        <select className="admin-search" value={classification} onChange={(event) => { setClassification(event.target.value); setPage(1); }}><option value="">{fa ? 'همه طبقه‌ها' : 'All classifications'}</option><option value="DEFINITE_PERSIAN">DEFINITE_PERSIAN</option><option value="LIKELY_PERSIAN">LIKELY_PERSIAN</option><option value="UNCERTAIN">UNCERTAIN</option></select></div>}
       {candidates.map((candidate) => <div className="admin-row" key={candidate.id}><span><b>{candidate.title}</b><small>{candidate.author ?? ''} · {candidate.source?.name ?? candidate.source?.key ?? ''} · {candidate.languageClassification ?? '—'} · {candidate.languageScore ?? '—'} · {candidate.status}</small><small>{candidate.feedUrl ?? ''}</small></span><span className="admin-actions">
         <button type="button" onClick={() => void selectCandidate(candidate.id)}>{fa ? 'جزئیات' : 'Details'}</button>
         {tab === 'review' && <><button type="button" onClick={() => { if (!window.confirm(fa ? 'این کاندیدا تایید شود؟' : 'Approve this candidate?')) return; void action(() => authenticatedRequest(`/discovery/candidates/${candidate.id}/approve`, { method: 'POST', body: '{}' })); }}>{fa ? 'تایید' : 'Approve'}</button><button type="button" onClick={() => { if (!window.confirm(fa ? 'این کاندیدا رد شود؟' : 'Reject this candidate?')) return; void action(() => authenticatedRequest(`/discovery/candidates/${candidate.id}/reject`, { method: 'POST', body: '{}' })); }}>{fa ? 'رد' : 'Reject'}</button></>}
         {tab === 'duplicates' && <><button type="button" onClick={() => { if (!window.confirm(fa ? 'این رکورد به‌عنوان پادکست جدا ثبت شود؟' : 'Mark this as a separate podcast?')) return; void action(() => authenticatedRequest(`/discovery/duplicates/${candidate.id}/resolve`, { method: 'POST', body: '{}' })); }}>{fa ? 'جدا' : 'Mark separate'}</button><button type="button" onClick={() => { const target = window.prompt(fa ? 'شناسه پادکست مقصد' : 'Target podcast ID'); if (target && window.confirm(fa ? 'ادغام انجام شود؟' : 'Merge confirmed?')) void action(() => authenticatedRequest(`/discovery/duplicates/${candidate.id}/merge`, { method: 'POST', body: JSON.stringify({ targetPodcastId: target }) })); }}>{fa ? 'ادغام' : 'Merge'}</button></>}
       </span></div>)}
       {!candidates.length && !loading && <p className="admin-empty">{fa ? 'کاندیدایی یافت نشد.' : 'No candidates found.'}</p>}
+      <div className="admin-row">
+        <label>{fa ? 'تعداد در صفحه' : 'Items per page'}
+          <select className="admin-search" aria-label={fa ? 'تعداد در صفحه' : 'Items per page'} value={pageSize} onChange={(event) => { setPageSize(Number(event.target.value)); setPage(1); }}>
+            <option value="25">25</option><option value="50">50</option><option value="100">100</option>
+          </select>
+        </label>
+      </div>
       <Pagination page={pageInfo.page} pageSize={pageInfo.pageSize} total={pageInfo.total} onPage={setPage} labelPrev={fa ? 'قبلی' : 'Previous'} labelNext={fa ? 'بعدی' : 'Next'} />
     </>}
 

@@ -162,21 +162,8 @@ export class DiscoveryService implements OnModuleDestroy {
   }
 
   async candidates(query: CandidateQueryDto) {
-    const page = query.page ?? 1;
-    const pageSize = Math.min(100, query.pageSize ?? 25);
-    const where: Prisma.DiscoveredPodcastWhereInput = {};
-    if (query.status) where.status = query.status;
-    if (query.classification) where.languageClassification = query.classification;
-    if (query.sourceId) where.sourceId = query.sourceId;
-    if (query.imported === true) where.status = DiscoveredPodcastStatus.IMPORTED;
-    if (query.imported === false) where.NOT = { status: DiscoveredPodcastStatus.IMPORTED };
-    if (query.q) {
-      where.OR = [
-        { title: { contains: query.q, mode: 'insensitive' } },
-        { author: { contains: query.q, mode: 'insensitive' } },
-        { description: { contains: query.q, mode: 'insensitive' } }
-      ];
-    }
+    const { page, pageSize } = this.pagination(query);
+    const where = this.candidateWhere(query);
     const [items, total] = await Promise.all([
       this.prisma.discoveredPodcast.findMany({
         where,
@@ -191,7 +178,7 @@ export class DiscoveryService implements OnModuleDestroy {
       }),
       this.prisma.discoveredPodcast.count({ where })
     ]);
-    return { items, page, pageSize, total };
+    return { items, page, pageSize, total, totalPages: Math.ceil(total / pageSize) };
   }
 
   async candidate(id: string) {
@@ -319,10 +306,12 @@ export class DiscoveryService implements OnModuleDestroy {
   }
 
   async duplicates(query: CandidateQueryDto) {
-    const page = query.page ?? 1;
-    const pageSize = Math.min(100, query.pageSize ?? 25);
+    const { page, pageSize } = this.pagination(query);
     const where: Prisma.DiscoveredPodcastWhereInput = {
-      OR: [{ status: DiscoveredPodcastStatus.DUPLICATE }, { duplicateOfId: { not: null } }]
+      AND: [
+        this.candidateWhere(query),
+        { OR: [{ status: DiscoveredPodcastStatus.DUPLICATE }, { duplicateOfId: { not: null } }] }
+      ]
     };
     const [items, total] = await Promise.all([
       this.prisma.discoveredPodcast.findMany({
@@ -338,7 +327,31 @@ export class DiscoveryService implements OnModuleDestroy {
       }),
       this.prisma.discoveredPodcast.count({ where })
     ]);
-    return { items, page, pageSize, total };
+    return { items, page, pageSize, total, totalPages: Math.ceil(total / pageSize) };
+  }
+
+  private pagination(query: CandidateQueryDto) {
+    return {
+      page: Math.max(1, query.page ?? 1),
+      pageSize: Math.max(1, Math.min(100, query.pageSize ?? 25))
+    };
+  }
+
+  private candidateWhere(query: CandidateQueryDto): Prisma.DiscoveredPodcastWhereInput {
+    const where: Prisma.DiscoveredPodcastWhereInput = {};
+    if (query.status) where.status = query.status;
+    if (query.classification) where.languageClassification = query.classification;
+    if (query.sourceId) where.sourceId = query.sourceId;
+    if (query.imported === true) where.status = DiscoveredPodcastStatus.IMPORTED;
+    if (query.imported === false) where.NOT = { status: DiscoveredPodcastStatus.IMPORTED };
+    if (query.q) {
+      where.OR = [
+        { title: { contains: query.q, mode: 'insensitive' } },
+        { author: { contains: query.q, mode: 'insensitive' } },
+        { description: { contains: query.q, mode: 'insensitive' } }
+      ];
+    }
+    return where;
   }
 
   async merge(actorId: string, id: string, dto: MergeDuplicateDto) {
