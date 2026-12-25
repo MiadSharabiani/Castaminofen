@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { XMLParser } from 'fast-xml-parser';
 import type { Pool } from 'pg';
+import { safeHttpFetch } from '../discovery/secure-http';
 
 const parser = new XMLParser({
   ignoreAttributes: false, attributeNamePrefix: '@_', removeNSPrefix: false,
@@ -64,36 +65,50 @@ export const feedTestHelpers = {
   createSlug: slug
 };
 
-export interface FeedJob { url: string; canonicalUrl: string; source?: string; }
+export interface FeedJob { url: string; canonicalUrl: string; source?: string; candidateId?: string; }
 
 export async function processFeed(pool: Pool, job: FeedJob): Promise<Record<string, number | string>> {
   const client = await pool.connect();
   let runId: string | null = null;
   try {
-    await client.query('BEGIN');
-    await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [job.canonicalUrl]);
     const podcastId = randomUUID();
     const feedId = randomUUID();
-    const prior = await client.query(
+    let prior = await client.query(
       `SELECT f.*, p.id AS "existingPodcastId" FROM podcast_feeds f JOIN podcasts p ON p.id=f."podcastId" WHERE f."canonicalUrl"=$1 FOR UPDATE`,
       [job.canonicalUrl]
     );
     const headers: Record<string, string> = { 'user-agent': 'CastaminofenRSS/1.0 (+https://castaminofen.com)', accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.8' };
     if (prior.rows[0]?.etag) headers['if-none-match'] = prior.rows[0].etag;
     if (prior.rows[0]?.lastModified) headers['if-modified-since'] = prior.rows[0].lastModified;
-    const response = await fetch(job.url, { headers, redirect: 'error', signal: AbortSignal.timeout(25000) });
+    const response = await safeHttpFetch(job.url, {
+      headers,
+      timeoutMs: Number(process.env.PODCAST_DISCOVERY_REQUEST_TIMEOUT_MS ?? 25_000),
+      maxResponseBytes: Number(process.env.PODCAST_DISCOVERY_MAX_FEED_SIZE_BYTES ?? 20 * 1024 * 1024),
+      maxRedirects: 5
+    });
     if (response.status === 304 && prior.rows[0]) {
+      await client.query('BEGIN');
+      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [job.canonicalUrl]);
+      prior = await client.query(
+        `SELECT f.*, p.id AS "existingPodcastId" FROM podcast_feeds f JOIN podcasts p ON p.id=f."podcastId" WHERE f."canonicalUrl"=$1 FOR UPDATE`,
+        [job.canonicalUrl]
+      );
       runId = randomUUID();
       await client.query(`INSERT INTO feed_sync_runs ("id","feedId","status","startedAt","finishedAt","httpStatus") VALUES ($1,$2,'SUCCEEDED',now(),now(),304)`,
         [runId, prior.rows[0].id]);
       await client.query(`UPDATE podcast_feeds SET "lastFetchedAt"=now(),"lastSuccessAt"=now(),"nextFetchAt"=now()+interval '6 hours',"lastHttpStatus"=304,"lastError"=NULL,"updatedAt"=now() WHERE id=$1`, [prior.rows[0].id]);
+      if (job.candidateId) {
+        await client.query(
+          `UPDATE discovered_podcasts SET "podcastId"=$2,status='IMPORTED',"importedAt"=now(),"updatedAt"=now() WHERE id=$1`,
+          [job.candidateId,prior.rows[0].existingPodcastId]
+        );
+      }
       await client.query('COMMIT');
       return { status: 'not-modified', episodesSeen: 0, episodesAdded: 0, episodesUpdated: 0 };
     }
-    if (!response.ok) throw new Error(`RSS endpoint returned HTTP ${response.status}`);
-    const contentType = response.headers.get('content-type') ?? '';
-    const body = await response.text();
-    if (body.length > 20 * 1024 * 1024) throw new Error('RSS document exceeds 20 MiB safety limit');
+    if (response.status < 200 || response.status >= 300) throw new Error(`RSS endpoint returned HTTP ${response.status}`);
+    const contentType = response.headers['content-type'] ?? '';
+    const body = response.body.toString('utf8');
     if (!body.trim().startsWith('<')) throw new Error(`Feed response is not XML (${contentType || 'unknown content type'})`);
     const document = parser.parse(body);
     const channelValue = first(document?.rss?.channel ?? document?.['rdf:RDF']?.channel ?? document?.feed);
@@ -115,6 +130,12 @@ export async function processFeed(pool: Pool, job: FeedJob): Promise<Record<stri
     const categoryNodes = [channel['itunes:category'], channel.category].flatMap(value => Array.isArray(value) ? value : value ? [value] : []);
     const categoryNames = [...new Set(categoryNodes.map(value => attr(value, 'text') ?? text(value)).filter((value): value is string => Boolean(value)))].slice(0, 8);
     const stablePodcastSlug = slug(feedTitle, digest(job.canonicalUrl));
+    await client.query('BEGIN');
+    await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [job.canonicalUrl]);
+    prior = await client.query(
+      `SELECT f.*, p.id AS "existingPodcastId" FROM podcast_feeds f JOIN podcasts p ON p.id=f."podcastId" WHERE f."canonicalUrl"=$1 FOR UPDATE`,
+      [job.canonicalUrl]
+    );
     let currentPodcastId = prior.rows[0]?.existingPodcastId as string | undefined;
     if (!currentPodcastId) {
       currentPodcastId = podcastId;
@@ -152,11 +173,11 @@ export async function processFeed(pool: Pool, job: FeedJob): Promise<Record<stri
       await client.query(
         `INSERT INTO podcast_feeds ("id","podcastId","url","canonicalUrl","etag","lastModified","createdAt","updatedAt")
          VALUES ($1,$2,$3,$4,$5,$6,now(),now())`,
-        [currentFeedId,currentPodcastId,job.url,job.canonicalUrl,response.headers.get('etag'),response.headers.get('last-modified')]
+        [currentFeedId,currentPodcastId,job.url,job.canonicalUrl,response.headers.etag,response.headers['last-modified']]
       );
     } else {
       await client.query(`UPDATE podcast_feeds SET "url"=$2,"etag"=$3,"lastModified"=$4,"updatedAt"=now() WHERE id=$1`,
-        [currentFeedId,job.url,response.headers.get('etag'),response.headers.get('last-modified')]);
+        [currentFeedId,job.url,response.headers.etag,response.headers['last-modified']]);
     }
     runId = randomUUID();
     await client.query(`INSERT INTO feed_sync_runs ("id","feedId","status","startedAt") VALUES ($1,$2,'RUNNING',now())`, [runId,currentFeedId]);
@@ -207,6 +228,12 @@ export async function processFeed(pool: Pool, job: FeedJob): Promise<Record<stri
       `UPDATE feed_sync_runs SET "status"='SUCCEEDED',"finishedAt"=now(),"httpStatus"=$2,"episodesSeen"=$3,"episodesAdded"=$4,"episodesUpdated"=$5 WHERE id=$1`,
       [runId,response.status,items.length,added,updated]
     );
+    if (job.candidateId) {
+      await client.query(
+        `UPDATE discovered_podcasts SET "podcastId"=$2,status='IMPORTED',"importedAt"=now(),"updatedAt"=now() WHERE id=$1`,
+        [job.candidateId,currentPodcastId]
+      );
+    }
     await client.query('COMMIT');
     return { status:'success', episodesSeen:items.length, episodesAdded:added, episodesUpdated:updated };
   } catch (error) {

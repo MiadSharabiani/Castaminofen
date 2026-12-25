@@ -9,6 +9,7 @@ import feeds from './data/rss-sources.json';
 import { processFeed, type FeedJob } from './rss/feed-processor';
 import { assertWaveformTools, processEpisodeWaveform, waveformJobId } from './audio/waveform-processor';
 import { processScheduledEpisodes } from './scheduled-publishing';
+import { processDiscoveryRun, type DiscoveryJob } from './discovery/pipeline';
 
 const redisUrl = process.env.REDIS_URL ?? 'redis://localhost:6390';
 const connection = new IORedis(redisUrl, { maxRetriesPerRequest: null });
@@ -19,6 +20,9 @@ const waveformQueueName = 'audio-waveform';
 const waveformQueue = new Queue(waveformQueueName, { connection });
 const scheduledQueueName = 'scheduled-publishing';
 const scheduledQueue = new Queue(scheduledQueueName, { connection });
+const discoveryQueueName = 'podcast-discovery';
+const discoveryQueue = new Queue<DiscoveryJob>(discoveryQueueName, { connection });
+const discoveryEnabled = process.env.PODCAST_DISCOVERY_ENABLED !== 'false';
 let waveformPoll: ReturnType<typeof setInterval> | undefined;
 
 async function main(): Promise<void> {
@@ -56,6 +60,17 @@ async function main(): Promise<void> {
   }, { connection, concurrency:1 });
   scheduledWorker.on('failed', (job,error) => process.stderr.write(`${JSON.stringify({service:'scheduled-publishing-worker',jobId:job?.id,error:error.message})}\n`));
   scheduledWorker.on('error', error => process.stderr.write(`Scheduled publishing worker error: ${error.message}\n`));
+
+  const discoveryWorker = new Worker<DiscoveryJob>(discoveryQueueName, async job => {
+    await processDiscoveryRun(pool, queue, job.data);
+    process.stdout.write(`${JSON.stringify({ service:'discovery-worker', jobId:job.id, runId:job.data.runId ?? null, incremental:Boolean(job.data.incremental) })}\n`);
+  }, {
+    connection,
+    concurrency: Number(process.env.PODCAST_DISCOVERY_MAX_CONCURRENCY ?? 3),
+    limiter: { max: 10, duration: 60_000 }
+  });
+  discoveryWorker.on('failed', (job,error) => process.stderr.write(`${JSON.stringify({service:'discovery-worker',jobId:job?.id,error:error.message})}\n`));
+  discoveryWorker.on('error', error => process.stderr.write(`Discovery worker error: ${error.message}\n`));
   await scheduledQueue.add('scheduled-publishing-poll', {}, {
     jobId:'scheduled-publishing-poll',
     repeat:{ every:30_000 },
@@ -64,6 +79,24 @@ async function main(): Promise<void> {
     removeOnComplete:100,
     removeOnFail:1000
   });
+  if (discoveryEnabled) {
+    await discoveryQueue.add('full-discovery', {}, {
+      jobId: 'discovery-full-schedule',
+      repeat: { every: Number(process.env.PODCAST_DISCOVERY_FULL_INTERVAL_HOURS ?? 24) * 60 * 60 * 1000 },
+      attempts: 5,
+      backoff: { type: 'exponential', delay: 60_000 },
+      removeOnComplete: 100,
+      removeOnFail: 1000
+    });
+    await discoveryQueue.add('incremental-discovery', { incremental: true }, {
+      jobId: 'discovery-incremental-schedule',
+      repeat: { every: Number(process.env.PODCAST_DISCOVERY_INCREMENTAL_INTERVAL_HOURS ?? 6) * 60 * 60 * 1000 },
+      attempts: 5,
+      backoff: { type: 'exponential', delay: 60_000 },
+      removeOnComplete: 100,
+      removeOnFail: 1000
+    });
+  }
 
   const enqueuePendingWaveforms = async () => {
     const pending = await pool.query<{ id:string; audioUrl:string; durationSeconds:number|null }>(
@@ -97,12 +130,12 @@ async function main(): Promise<void> {
     });
   }
   process.stdout.write(`${JSON.stringify({service:'worker',redis:'ready',rssFeeds:configured.filter(item=>item.enabled).length,concurrency:3,waveformQueue:'ready',waveformsQueued:initialWaveformCount,waveformConcurrency:2,scheduledPublishingQueue:'ready',scheduledPollSeconds:30,ffmpegRequired})}\n`);
-  const shutdown = async () => { if (waveformPoll) clearInterval(waveformPoll); await Promise.all([worker.close(),waveformWorker.close(),scheduledWorker.close()]); await Promise.all([queue.close(),waveformQueue.close(),scheduledQueue.close()]); await pool.end(); await connection.quit(); };
+  const shutdown = async () => { if (waveformPoll) clearInterval(waveformPoll); await Promise.all([worker.close(),waveformWorker.close(),scheduledWorker.close(),discoveryWorker.close()]); await Promise.all([queue.close(),waveformQueue.close(),scheduledQueue.close(),discoveryQueue.close()]); await pool.end(); await connection.quit(); };
   process.once('SIGINT', () => void shutdown()); process.once('SIGTERM', () => void shutdown());
 }
 void main().catch(async error => {
   if (waveformPoll) clearInterval(waveformPoll);
   process.stderr.write(`Worker startup failed: ${error instanceof Error ? error.message : 'unknown error'}\n`);
-  await Promise.all([queue.close(),waveformQueue.close(),scheduledQueue.close()]).catch(()=>undefined); await pool.end().catch(()=>undefined); await connection.quit().catch(()=>undefined);
+  await Promise.all([queue.close(),waveformQueue.close(),scheduledQueue.close(),discoveryQueue.close()]).catch(()=>undefined); await pool.end().catch(()=>undefined); await connection.quit().catch(()=>undefined);
   process.exitCode=1;
 });

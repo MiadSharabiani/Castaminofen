@@ -8,9 +8,10 @@ import { useAuthStore } from '@/lib/auth-store';
 import { ProfileEditor } from '@/components/profile-editor';
 import { Pagination } from '@castaminofen/ui';
 import { useTranslations } from 'next-intl';
+import { PersianPodcastDiscoveryCenter } from '@/components/persian-podcast-discovery-center';
 
 type Locale = 'fa' | 'en';
-type Section = 'overview' | 'users' | 'podcasts' | 'episodes' | 'reports' | 'audit' | 'account' | 'navigation' | 'appearance';
+type Section = 'overview' | 'discovery' | 'users' | 'podcasts' | 'episodes' | 'reports' | 'audit' | 'account' | 'navigation' | 'appearance';
 type NavigationSettings = { guestMobile: string[]; memberMobile: string[]; memberDesktop: string[] };
 type ComponentSettings = { globalPlayer: boolean; notifications: boolean; footer: boolean; globalSearch: boolean };
 type DiscoveryHeroSettings = { enabled: boolean; slideCount: number; intervalMs: number; selectedPodcastSlug: string };
@@ -255,10 +256,10 @@ export function AdminConsole({ locale }: { locale: Locale }) {
   const elevated = identity?.roles.some((role) => role === 'SUPER_ADMIN' || role === 'PLATFORM_ADMIN') ?? false;
   const navigation = useMemo(() => {
     const all: [Section, string][] = [
-      ['overview', 'nav_overview'], ['users', 'nav_users'], ['podcasts', 'nav_podcasts'], ['episodes', 'nav_episodes'], ['reports', 'nav_reports'], ['audit', 'nav_audit'], ['navigation', 'nav_navigation'], ['appearance', 'nav_appearance'], ['account', 'nav_account']
+      ['overview', 'nav_overview'], ['discovery', 'nav_discovery'], ['users', 'nav_users'], ['podcasts', 'nav_podcasts'], ['episodes', 'nav_episodes'], ['reports', 'nav_reports'], ['audit', 'nav_audit'], ['navigation', 'nav_navigation'], ['appearance', 'nav_appearance'], ['account', 'nav_account']
     ];
     if (!elevated && identity?.canManageAppearance) return all.filter(([key]) => ['appearance', 'account'].includes(key));
-    return all.filter(([key]) => (elevated || !['overview', 'users', 'audit', 'navigation', 'appearance'].includes(key)) && (key !== 'navigation' || identity?.roles.includes('SUPER_ADMIN')) && (key !== 'appearance' || identity?.canManageAppearance));
+    return all.filter(([key]) => (elevated || !['overview', 'discovery', 'users', 'audit', 'navigation', 'appearance'].includes(key)) && (key !== 'navigation' || identity?.roles.includes('SUPER_ADMIN')) && (key !== 'appearance' || identity?.canManageAppearance));
   }, [elevated, identity?.roles, identity?.canManageAppearance]);
 
   if (!ready || identityLoading) return <main className="admin-page"><div className="admin-loading"><span/>{t('verifyingSecureAdministratorAcce')}</div></main>;
@@ -275,6 +276,8 @@ export function AdminConsole({ locale }: { locale: Locale }) {
       {overview && <div className="admin-stats">{([[overview.counts.users, t('users')], [overview.counts.activeUsers, t('activeUsers')], [overview.counts.podcasts, t('podcasts')], [overview.counts.publishedEpisodes, t('publishedEpisodes')], [overview.counts.pendingReports, t('openReports')], [overview.counts.organizations, t('creatorTeams')]] as [number, string][]).map(([number, label]) => <article key={label}><strong>{number.toLocaleString(fa ? 'fa-IR' : 'en-US')}</strong><span>{label}</span></article>)}</div>}
       <section className="admin-panel"><div className="admin-panel-title"><div><span className="admin-kicker">PLATFORM ACTIVITY</span><h2>{t('recentlyJoinedUsers')}</h2></div><Users size={19}/></div>{overview?.recentUsers.length ? overview.recentUsers.map((item) => <div className="admin-row" key={item.id}><span><b>{item.profile?.displayName || item.email}</b><small>{item.email}</small></span><span className={`admin-status ${item.status.toLowerCase()}`}>{item.status}</span></div>) : <p className="admin-empty">{t('noRecentRegistrationsYet')}</p>}</section>
     </>}
+
+    {section === 'discovery' && <PersianPodcastDiscoveryCenter locale={locale} />}
 
     {section === 'users' && <section className="admin-panel"><h2>{t('userManagement')}</h2><input className="admin-search" value={query} onChange={(event) => { setQuery(event.target.value); setPage(1); }} onKeyDown={(event) => { if (event.key === 'Enter' && page > 1) setPage(1); }} placeholder={t('searchByEmailOr')}/><div className="admin-list">{users.map((item) => <div className="admin-row" key={item.id}><span><b>{item.profile?.displayName || item.email}</b><small>{item.email} · {item.status}</small></span><button type="button" disabled={!!busy || item.id === user.id} onClick={() => void action(item.id, () => authenticatedRequest('/admin/users/' + item.id + '/status', { method: 'PATCH', body: JSON.stringify({ status: item.status === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE', reason: 'Admin console action' }) }))}>{item.status === 'ACTIVE' ? (t('suspend')) : (t('reactivate'))}</button></div>)}</div>{!users.length && <p className="admin-empty">{t('noUsersMatchThis')}</p>}<Pagination page={pageInfo.page} pageSize={pageInfo.pageSize} total={pageInfo.total} onPage={setPage} labelPrev={t('previous')} labelNext={t('next')} /></section>}
 

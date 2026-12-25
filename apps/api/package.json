@@ -14,7 +14,8 @@
     "db:deploy": "prisma migrate deploy",
     "db:status": "prisma migrate status",
     "test:watch": "vitest --config vitest.config.ts",
-    "admin:bootstrap": "tsx scripts/seed-super-admin.ts"
+    "admin:bootstrap": "tsx scripts/seed-super-admin.ts",
+    "discovery:seed": "tsx scripts/seed-discovery-sources.ts"
   },
   "dependencies": {
     "@nestjs/common": "12.6.3",
@@ -38,7 +39,8 @@
     "fast-xml-parser": "5.3.4",
     "sharp": "0.34.5",
     "dotenv": "16.6.1",
-    "ioredis": "5.8.1"
+    "ioredis": "5.8.1",
+    "bullmq": "5.58.5"
   },
   "devDependencies": {
     "@types/node": "22.15.30",

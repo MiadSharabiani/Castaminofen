@@ -125,6 +125,7 @@
     "administratorProfile": "Administrator profile",
     "manageYourDisplayIdentity": "Manage your display identity and public handle. Login credentials and password changes must use the secure account workflow.",
     "nav_overview": "Overview",
+    "nav_discovery": "Podcast discovery",
     "nav_users": "Users",
     "nav_podcasts": "Podcasts",
     "nav_episodes": "Episodes",

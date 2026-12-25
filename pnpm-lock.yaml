@@ -53,6 +53,9 @@ importers:
       argon2:
         specifier: 0.44.0
         version: 0.44.0
+      bullmq:
+        specifier: 5.58.5
+        version: 5.58.5
       class-transformer:
         specifier: 0.5.1
         version: 0.5.1

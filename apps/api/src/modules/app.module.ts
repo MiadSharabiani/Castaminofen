@@ -13,6 +13,7 @@ import { AdminModule } from '../admin/admin.module';
 import { MessagingModule } from '../messaging/messaging.module';
 import { GroupsModule } from '../groups/groups.module';
 import { NotificationsModule } from '../notifications/notifications.module';
+import { DiscoveryModule } from '../discovery/discovery.module';
 import { RedisThrottlerStorage } from '../common/security/redis-throttler.storage';
 import { RedisThrottlerStorageModule } from '../common/security/redis-throttler-storage.module';
 
@@ -38,6 +39,7 @@ import { RedisThrottlerStorageModule } from '../common/security/redis-throttler-
     MessagingModule,
     GroupsModule,
     NotificationsModule,
+    DiscoveryModule,
     AdminModule
   ],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }]
