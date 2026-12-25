@@ -128,6 +128,16 @@ async function resolveAndValidate(hostname: string): Promise<{ address: string; 
   return { address: safe.address, family: safe.family === 6 ? 6 : 4 };
 }
 
+export function createPinnedLookup(address: string, family: 4 | 6): NonNullable<http.RequestOptions['lookup']> {
+  return (_hostname, options, callback) => {
+    if (options.all) {
+      callback(null, [{ address, family }]);
+      return;
+    }
+    callback(null, address, family);
+  };
+}
+
 function requestOnce(url: URL, options: SafeHttpOptions): Promise<SafeHttpResponse> {
   return new Promise((resolve, reject) => {
     void resolveAndValidate(url.hostname).then(({ address, family }) => {
@@ -146,7 +156,7 @@ function requestOnce(url: URL, options: SafeHttpOptions): Promise<SafeHttpRespon
         method: 'GET',
         path: `${url.pathname}${url.search}`,
         headers,
-        lookup: (_hostname, _lookupOptions, callback) => callback(null, address, family)
+        lookup: createPinnedLookup(address, family)
       };
       if (url.protocol === 'https:') {
         (requestOptions as https.RequestOptions).servername = hostname;

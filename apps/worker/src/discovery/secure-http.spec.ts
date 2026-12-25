@@ -1,7 +1,7 @@
 import { Readable } from 'node:stream';
 import type { IncomingMessage } from 'node:http';
-import { describe, expect, it } from 'vitest';
-import { collectResponseBody, isBlockedIp, validatePublicHttpUrl } from './secure-http';
+import { describe, expect, it, vi } from 'vitest';
+import { collectResponseBody, createPinnedLookup, isBlockedIp, validatePublicHttpUrl } from './secure-http';
 
 describe('secure HTTP validation', () => {
   it('rejects private and link-local IP addresses', () => {
@@ -29,6 +29,15 @@ describe('secure HTTP validation', () => {
     expect(() => validatePublicHttpUrl('file:///tmp/feed.xml')).toThrow();
     expect(() => validatePublicHttpUrl('http://localhost/feed')).toThrow();
     expect(() => validatePublicHttpUrl('http://127.0.0.1/feed')).toThrow();
+  });
+
+  it('supports Node HTTP lookups that request all addresses', () => {
+    const lookup = createPinnedLookup('93.184.216.34', 4);
+    const callback = vi.fn();
+
+    lookup('example.com', { all: true }, callback);
+
+    expect(callback).toHaveBeenCalledWith(null, [{ address: '93.184.216.34', family: 4 }]);
   });
 
   it('rejects a streamed response before the full body is retained', async () => {
