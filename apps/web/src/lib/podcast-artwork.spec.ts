@@ -29,4 +29,22 @@ describe('resolveArtworkUrl', () => {
     expect(html).toContain('podcast-artwork-fallback');
     expect(html).not.toContain('<img');
   });
+
+  it('routes external artwork through the same-origin Next image optimizer', () => {
+    const html = renderToStaticMarkup(React.createElement(PodcastArtwork, {
+      src: 'https://assets.pippa.io/shows/test/show-cover.jpg',
+      source: 'podcast'
+    }));
+    expect(html).toContain('/_next/image?url=');
+    expect(html).toContain('assets.pippa.io');
+  });
+
+  it('keeps other external artwork URLs on their original host', () => {
+    const html = renderToStaticMarkup(React.createElement(PodcastArtwork, {
+      src: 'https://example.com/show-cover.jpg',
+      source: 'podcast'
+    }));
+    expect(html).toContain('src="https://example.com/show-cover.jpg"');
+    expect(html).not.toContain('/_next/image?url=');
+  });
 });
