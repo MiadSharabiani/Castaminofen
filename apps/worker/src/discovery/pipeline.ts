@@ -25,11 +25,19 @@ interface DiscoverySourceRow {
   configuration: DiscoverySourceConfiguration;
 }
 
+type CandidateStatus = 'DISCOVERED' | 'VALIDATING' | 'CLASSIFYING' | 'REVIEW' | 'APPROVED' | 'IMPORTED' | 'REJECTED' | 'DUPLICATE' | 'FAILED';
+type CandidateOutcome = 'approved' | 'review' | 'rejected' | 'duplicate' | 'imported' | 'failed';
+
 const defaultTerms = [
   'پادکست', 'فارسی', 'داستان', 'تاریخ', 'علم', 'تکنولوژی', 'کتاب',
   'روانشناسی', 'اقتصاد', 'فرهنگ', 'موسیقی', 'آموزش', 'فلسفه', 'هنر',
   'سلامت', 'کسب و کار'
 ];
+
+const boundedNumber = (value: unknown, fallback: number, minimum: number, maximum: number): number => {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? Math.max(minimum, Math.min(maximum, parsed)) : fallback;
+};
 
 const providerFor = (source: DiscoverySourceRow): PodcastDiscoveryProvider => {
   if (source.providerType === 'APPLE_PODCASTS') {
@@ -44,7 +52,9 @@ const providerFor = (source: DiscoverySourceRow): PodcastDiscoveryProvider => {
     return new PodcastIndexProvider(apiKey, apiSecret);
   }
   if (source.providerType === 'SEED_RSS' || source.providerType === 'MANUAL') {
-    const configured = source.configuration.feeds ?? [];
+    const configured = Array.isArray(source.configuration.feeds)
+      ? source.configuration.feeds.filter((url): url is string => typeof url === 'string')
+      : [];
     const feedRows = configured.length > 0
       ? configured.map((url) => ({ url, canonicalUrl: normalizeFeedUrl(url) }))
       : (feeds as Array<{ url: string; canonicalUrl: string }>);
@@ -56,8 +66,8 @@ const providerFor = (source: DiscoverySourceRow): PodcastDiscoveryProvider => {
 const configValue = (source: DiscoverySourceRow): DiscoverySourceConfiguration =>
   source.configuration && typeof source.configuration === 'object' ? source.configuration : {};
 
-async function persistCandidate(pool: Pool, source: DiscoverySourceRow, runId: string, candidate: DiscoveryCandidate): Promise<string> {
-  const result = await pool.query<{ id: string }>(
+async function persistCandidate(pool: Pool, source: DiscoverySourceRow, runId: string, candidate: DiscoveryCandidate): Promise<{ id: string; status: CandidateStatus }> {
+  const result = await pool.query<{ id: string; status: CandidateStatus }>(
     `INSERT INTO discovered_podcasts
       ("id","sourceId","discoveryRunId","title","author","description","websiteUrl","feedUrl","canonicalFeedUrl","imageUrl","externalId","externalUrl","language","status","firstDiscoveredAt","lastDiscoveredAt","createdAt","updatedAt")
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'DISCOVERED',now(),now(),now(),now())
@@ -66,21 +76,56 @@ async function persistCandidate(pool: Pool, source: DiscoverySourceRow, runId: s
        "websiteUrl"=EXCLUDED."websiteUrl","feedUrl"=EXCLUDED."feedUrl","canonicalFeedUrl"=EXCLUDED."canonicalFeedUrl",
        "imageUrl"=EXCLUDED."imageUrl","externalUrl"=EXCLUDED."externalUrl","language"=EXCLUDED."language",
        "lastDiscoveredAt"=now(),"updatedAt"=now()
-     RETURNING id`,
+     RETURNING id,status`,
     [randomUUID(), source.id, runId, candidate.title.slice(0, 180), candidate.author?.slice(0, 180) ?? null,
       candidate.description ?? null, candidate.websiteUrl ?? null, candidate.feedUrl ?? null,
       candidate.feedUrl ? normalizeFeedUrl(candidate.feedUrl) : null, candidate.imageUrl ?? null,
       candidate.externalId, candidate.externalUrl ?? null, candidate.language ?? null]
   );
-  const id = result.rows[0]?.id;
-  if (!id) throw new Error('Candidate persistence failed');
-  return id;
+  const row = result.rows[0];
+  if (!row) throw new Error('Candidate persistence failed');
+  return row;
 }
 
-async function processCandidate(pool: Pool, queue: Queue, source: DiscoverySourceRow, runId: string, candidate: DiscoveryCandidate): Promise<'approved' | 'review' | 'rejected' | 'duplicate' | 'failed'> {
-  const candidateId = await persistCandidate(pool, source, runId, candidate);
+export async function recordObservation(pool: Pool, runId: string, candidateId: string, status: CandidateStatus): Promise<void> {
+  await pool.query(
+    `INSERT INTO discovery_run_candidates ("discoveryRunId","candidateId","status","observedAt")
+     VALUES ($1,$2,$3,now())
+     ON CONFLICT ("discoveryRunId","candidateId") DO UPDATE SET "status"=EXCLUDED."status","observedAt"=now()`,
+    [runId, candidateId, status]
+  );
+}
+
+export async function withCandidateLock<T>(pool: Pool, key: string, operation: () => Promise<T>): Promise<T> {
+  const client = await pool.connect();
+  let acquired = false;
   try {
+    await client.query('SELECT pg_advisory_lock(hashtextextended($1, 0))', [key]);
+    acquired = true;
+    return await operation();
+  } finally {
+    try {
+      if (acquired) await client.query('SELECT pg_advisory_unlock(hashtextextended($1, 0))', [key]);
+    } finally {
+      client.release();
+    }
+  }
+}
+
+async function processCandidateLocked(pool: Pool, queue: Queue, source: DiscoverySourceRow, runId: string, candidate: DiscoveryCandidate): Promise<CandidateOutcome> {
+  const persisted = await persistCandidate(pool, source, runId, candidate);
+  const candidateId = persisted.id;
+  const terminalStatuses = new Set<CandidateStatus>(['APPROVED', 'IMPORTED', 'REVIEW', 'REJECTED', 'DUPLICATE']);
+  if (terminalStatuses.has(persisted.status)) {
+    await recordObservation(pool, runId, candidateId, persisted.status);
+    return persisted.status.toLowerCase() as CandidateOutcome;
+  }
+  try {
+    await pool.query(`UPDATE discovered_podcasts SET status='VALIDATING',"lastError"=NULL,"updatedAt"=now() WHERE id=$1`, [candidateId]);
     const resolved = await resolveFeed(candidate.feedUrl ?? candidate.websiteUrl ?? candidate.externalUrl ?? '');
+    await pool.query(`UPDATE discovered_podcasts SET status='CLASSIFYING',"updatedAt"=now() WHERE id=$1`, [candidateId]);
+    const autoApproveThreshold = boundedNumber(process.env.PODCAST_DISCOVERY_AUTO_APPROVE_THRESHOLD, 85, 30, 100);
+    const reviewThreshold = Math.min(autoApproveThreshold, boundedNumber(process.env.PODCAST_DISCOVERY_REVIEW_THRESHOLD, 60, 30, 100));
     const classification = classifyPersian({
       language: resolved.language ?? candidate.language,
       title: resolved.title,
@@ -88,8 +133,8 @@ async function processCandidate(pool: Pool, queue: Queue, source: DiscoverySourc
       episodeSamples: resolved.episodeSamples,
       categories: []
     }, {
-      definiteThreshold: Number(process.env.PODCAST_DISCOVERY_AUTO_APPROVE_THRESHOLD ?? 85),
-      likelyThreshold: Number(process.env.PODCAST_DISCOVERY_REVIEW_THRESHOLD ?? 60),
+      definiteThreshold: autoApproveThreshold,
+      likelyThreshold: reviewThreshold,
       uncertainThreshold: 30
     });
     const duplicate = await detectDuplicate(pool, candidateId, {
@@ -104,8 +149,8 @@ async function processCandidate(pool: Pool, queue: Queue, source: DiscoverySourc
     });
     let status: 'APPROVED' | 'REVIEW' | 'REJECTED' | 'DUPLICATE' = 'REJECTED';
     if (duplicate && duplicate.confidence >= 90) status = 'DUPLICATE';
-    else if (classification.score >= Number(process.env.PODCAST_DISCOVERY_AUTO_APPROVE_THRESHOLD ?? 85)) status = 'APPROVED';
-    else if (classification.score >= 30) status = 'REVIEW';
+    else if (classification.score >= autoApproveThreshold) status = 'APPROVED';
+    else if (classification.score >= reviewThreshold) status = 'REVIEW';
     await pool.query(
       `UPDATE discovered_podcasts SET
          "title"=$2,"author"=$3,"description"=$4,"websiteUrl"=$5,"feedUrl"=$6,"canonicalFeedUrl"=$7,
@@ -149,23 +194,34 @@ async function processCandidate(pool: Pool, queue: Queue, source: DiscoverySourc
         removeOnFail: 1000
       });
     }
-    return status.toLowerCase() as 'approved' | 'review' | 'rejected' | 'duplicate';
+    await recordObservation(pool, runId, candidateId, status);
+    return status.toLowerCase() as CandidateOutcome;
   } catch (error) {
     const message = (error instanceof Error ? error.message : 'Unknown discovery error').slice(0, 2000);
     await pool.query(`UPDATE discovered_podcasts SET status='FAILED',"lastError"=$2,"updatedAt"=now() WHERE id=$1`, [candidateId, message]);
+    await recordObservation(pool, runId, candidateId, 'FAILED');
     return 'failed';
   }
 }
 
-async function processSource(pool: Pool, queue: Queue, source: DiscoverySourceRow, runId: string, incremental: boolean): Promise<{ found: number; approved: number; review: number; rejected: number; duplicate: number; failed: number }> {
+export async function processCandidate(pool: Pool, queue: Queue, source: DiscoverySourceRow, runId: string, candidate: DiscoveryCandidate): Promise<CandidateOutcome> {
+  return withCandidateLock(pool, `discovery-candidate:${source.id}:${candidate.externalId}`, () =>
+    processCandidateLocked(pool, queue, source, runId, candidate)
+  );
+}
+
+async function processSource(pool: Pool, queue: Queue, source: DiscoverySourceRow, runId: string, incremental: boolean): Promise<{ found: number; approved: number; review: number; rejected: number; duplicate: number; imported: number; failed: number }> {
   const provider = providerFor(source);
   const config = configValue(source);
-  const terms = config.terms?.length ? config.terms : defaultTerms;
-  const limit = Math.max(1, Math.min(200, config.limit ?? 50));
+  const configuredTerms = Array.isArray(config.terms)
+    ? config.terms.filter((term): term is string => typeof term === 'string' && term.trim().length > 0)
+    : [];
+  const terms = configuredTerms.length ? configuredTerms : defaultTerms;
+  const limit = Math.floor(boundedNumber(config.limit, 50, 1, 200));
   const maxPages = incremental
     ? 1
-    : Math.max(1, Math.min(10, config.maxPages ?? Number(process.env.PODCAST_DISCOVERY_MAX_PAGES ?? 3)));
-  const counts = { found: 0, approved: 0, review: 0, rejected: 0, duplicate: 0, failed: 0 };
+    : Math.floor(boundedNumber(config.maxPages ?? process.env.PODCAST_DISCOVERY_MAX_PAGES, 3, 1, 10));
+  const counts = { found: 0, approved: 0, review: 0, rejected: 0, duplicate: 0, imported: 0, failed: 0 };
   for (const term of terms) {
     for (let page = 1; page <= maxPages; page += 1) {
       const options: DiscoverySearchOptions = { term, page, limit, country: config.country, incremental };
@@ -179,6 +235,20 @@ async function processSource(pool: Pool, queue: Queue, source: DiscoverySourceRo
     }
   }
   return counts;
+}
+
+export async function upsertSourceRun(pool: Pool, runId: string, sourceId: string): Promise<string> {
+  const result = await pool.query<{ id: string }>(
+    `INSERT INTO discovery_source_runs ("id","discoveryRunId","sourceId","status","startedAt")
+     VALUES ($1,$2,$3,'RUNNING',now())
+     ON CONFLICT ("discoveryRunId","sourceId") DO UPDATE SET
+       status='RUNNING',"startedAt"=now(),"finishedAt"=NULL,"errorMessage"=NULL
+     RETURNING id`,
+    [randomUUID(), runId, sourceId]
+  );
+  const id = result.rows[0]?.id;
+  if (!id) throw new Error('Discovery source-run persistence failed');
+  return id;
 }
 
 export async function processDiscoveryRun(pool: Pool, queue: Queue, job: DiscoveryJob): Promise<void> {
@@ -199,12 +269,7 @@ export async function processDiscoveryRun(pool: Pool, queue: Queue, job: Discove
   );
   let sourceError = '';
   for (const source of sourceRows.rows) {
-    const sourceRun = await pool.query<{ id: string }>(
-      `INSERT INTO discovery_source_runs ("id","discoveryRunId","sourceId","status","startedAt")
-       VALUES ($1,$2,$3,'RUNNING',now()) RETURNING id`,
-      [randomUUID(), runId, source.id]
-    );
-    const sourceRunId = sourceRun.rows[0]?.id;
+    const sourceRunId = await upsertSourceRun(pool, runId, source.id);
     try {
       const counts = await processSource(pool, queue, source, runId, job.incremental ?? false);
       await pool.query(
@@ -230,10 +295,10 @@ export async function processDiscoveryRun(pool: Pool, queue: Queue, job: Discove
   }
   const counts = await pool.query<{ found: number; approved: number; review: number; rejected: number }>(
     `SELECT count(*)::int AS found,
-       count(*) FILTER (WHERE status='APPROVED')::int AS approved,
+       count(*) FILTER (WHERE status IN ('APPROVED','IMPORTED'))::int AS approved,
        count(*) FILTER (WHERE status='REVIEW')::int AS review,
        count(*) FILTER (WHERE status='REJECTED')::int AS rejected
-     FROM discovered_podcasts WHERE "discoveryRunId"=$1`,
+     FROM discovery_run_candidates WHERE "discoveryRunId"=$1`,
     [runId]
   );
   const row = counts.rows[0] ?? { found: 0, approved: 0, review: 0, rejected: 0 };

@@ -17,19 +17,19 @@ export class ApplePodcastsProvider implements PodcastDiscoveryProvider {
   constructor(private readonly baseUrl = 'https://itunes.apple.com/search') {}
 
   async search(options: DiscoverySearchOptions): Promise<DiscoveryProviderResult> {
+    const limit = Math.max(1, Math.min(200, options.limit ?? 50));
     const url = new URL(this.baseUrl);
     url.searchParams.set('term', options.term);
     url.searchParams.set('media', 'podcast');
     url.searchParams.set('entity', 'podcast');
-    url.searchParams.set('limit', String(Math.max(1, Math.min(200, options.limit ?? 50))));
-    url.searchParams.set('offset', String(((options.page ?? 1) - 1) * (options.limit ?? 50)));
+    url.searchParams.set('limit', String(limit));
+    url.searchParams.set('offset', String(((options.page ?? 1) - 1) * limit));
     if (options.country) url.searchParams.set('country', options.country);
     const response = await fetch(url, { signal: AbortSignal.timeout(20_000), headers: { accept: 'application/json' } });
     if (!response.ok) throw new Error(`Apple Podcasts returned HTTP ${response.status}`);
     const body = await response.json() as { results?: AppleResult[] };
     if (!Array.isArray(body.results)) throw new Error('Apple Podcasts returned an invalid response');
-    return {
-      candidates: body.results.flatMap((item): DiscoveryProviderResult['candidates'] => {
+    const candidates = body.results.flatMap((item): DiscoveryProviderResult['candidates'] => {
         if (!item.collectionId || !item.collectionName) return [];
         return [{
           externalId: String(item.collectionId),
@@ -43,7 +43,10 @@ export class ApplePodcastsProvider implements PodcastDiscoveryProvider {
           provider: this.key,
           raw: item as unknown as Record<string, unknown>
         }];
-      })
+      });
+    return {
+      candidates,
+      ...(body.results.length === limit ? { nextPage: (options.page ?? 1) + 1 } : {})
     };
   }
 

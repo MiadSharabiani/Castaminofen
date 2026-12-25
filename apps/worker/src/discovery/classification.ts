@@ -50,7 +50,7 @@ export function normalizePersianText(value: string): string {
     .trim();
 }
 
-const persianSpecific = /[پچژگکگی]/;
+const persianSpecific = /[پچژگک]/;
 const arabicOnly = /[\u0600-\u06FF]/;
 const persianTokens = (value: string): number => {
   const normalized = normalizePersianText(value);
@@ -76,14 +76,15 @@ export function classifyPersian(input: {
   const titleTokens = persianTokens(normalizedTitle);
   const descriptionTokens = persianTokens(normalizedDescription);
   const episodeTokens = persianTokens(normalizedEpisodes);
-  const titleSpecificCharacters = normalizedTitle.match(/[پچژگکگی]/g)?.length ?? 0;
-  const descriptionSpecificCharacters = normalizedDescription.match(/[پچژگکگی]/g)?.length ?? 0;
-  const episodeSpecificCharacters = normalizedEpisodes.match(/[پچژگکگی]/g)?.length ?? 0;
+  const titleSpecificCharacters = input.title.match(/[پچژگک]/g)?.length ?? 0;
+  const descriptionSpecificCharacters = (input.description ?? '').match(/[پچژگک]/g)?.length ?? 0;
+  const episodeSpecificCharacters = (input.episodeSamples ?? [])
+    .map((item) => `${item.title} ${item.description ?? ''}`).join(' ').match(/[پچژگک]/g)?.length ?? 0;
   const specificCharacters = titleSpecificCharacters + descriptionSpecificCharacters + episodeSpecificCharacters;
   const hasPersianScript = arabicOnly.test(normalizedTitle + normalizedDescription + normalizedEpisodes);
-  const titleEvidence = titleTokens >= 2 || (titleTokens >= 1 && titleSpecificCharacters > 0);
-  const descriptionEvidence = descriptionTokens >= 2 || (descriptionTokens >= 1 && descriptionSpecificCharacters > 0);
-  const episodeEvidence = episodeTokens >= 2;
+  const titleEvidence = titleTokens >= 1 && titleSpecificCharacters > 0;
+  const descriptionEvidence = descriptionTokens >= 1 && descriptionSpecificCharacters > 0;
+  const episodeEvidence = episodeTokens >= 1 && episodeSpecificCharacters > 0;
   const explicitPersian = language === 'fa' || language?.startsWith('fa-');
   const explicitNonPersian = Boolean(language && language !== 'und' && !explicitPersian && language !== 'mul');
   const signals = {

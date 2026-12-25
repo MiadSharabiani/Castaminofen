@@ -10,7 +10,7 @@ describe('Persian classification', () => {
     const result = classifyPersian({
       title: 'Daily science',
       description: 'پادکست فارسی درباره علم و تکنولوژی',
-      episodeSamples: [{ title: 'موضوع امروز' }]
+      episodeSamples: [{ title: 'موضوع پادکست' }]
     });
     expect(result.score).toBeGreaterThanOrEqual(30);
     expect(result.classification).toBe('UNCERTAIN');
@@ -27,6 +27,28 @@ describe('Persian classification', () => {
       title: 'English title',
       description: 'English description'
     }, { definiteThreshold: 30, likelyThreshold: 20, uncertainThreshold: 10 });
+    expect(result.classification).toBe('DEFINITE_PERSIAN');
+  });
+
+  it('does not auto-approve Arabic-only text even when RSS language is fa', () => {
+    const result = classifyPersian({
+      language: 'fa',
+      title: 'بودكاست عربي',
+      description: 'موضوع عربي جديد',
+      episodeSamples: [{ title: 'حلقة عربية جديدة' }]
+    });
+    expect(result.score).toBe(40);
+    expect(result.classification).toBe('UNCERTAIN');
+  });
+
+  it('auto-approves English title with Persian description and episode evidence', () => {
+    const result = classifyPersian({
+      language: 'fa',
+      title: 'Daily science',
+      description: 'پادکست فارسی درباره علم و تکنولوژی',
+      episodeSamples: [{ title: 'موضوع پادکست' }]
+    });
+    expect(result.score).toBeGreaterThanOrEqual(85);
     expect(result.classification).toBe('DEFINITE_PERSIAN');
   });
 });

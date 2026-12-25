@@ -52,9 +52,7 @@ const safeUrl = (value: unknown): string | undefined => {
   const raw = text(value);
   if (!raw) return undefined;
   try {
-    const url = new URL(raw);
-    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return undefined;
-    return url.toString();
+    return validatePublicHttpUrl(raw).toString();
   } catch {
     return undefined;
   }
@@ -94,15 +92,14 @@ export function parseFeedDocument(xml: string, feedUrl: string): ResolvedFeed | 
     const links = atom ? (Array.isArray(record.link) ? record.link : record.link ? [record.link] : []) : [];
     const atomEnclosure = links.find((entry) => attribute(entry, 'rel') === 'enclosure');
     const audioUrl = safeUrl(attribute(enclosure, 'url') ?? attribute(atomEnclosure, 'href'));
-    const guid = text(record.guid ?? record.id) ?? audioUrl;
-    return Boolean(audioUrl && guid);
+    const guid = text(record.guid ?? record.id) ?? audioUrl ?? text(record.link);
+    return Boolean(guid);
   });
   if (validItems.length === 0) return null;
   const episodeSamples = validItems.slice(0, 20).flatMap((item): Array<{ title: string; description?: string | undefined }> => {
     if (!item || typeof item !== 'object') return [];
     const record = item as Record<string, unknown>;
-    const episodeTitle = text(record.title);
-    if (!episodeTitle) return [];
+    const episodeTitle = text(record.title) ?? 'Untitled episode';
     return [{ title: episodeTitle, description: cleanHtml(record['content:encoded'] ?? record.description ?? record.summary ?? record.content) }];
   });
   if (episodeSamples.length === 0) return null;

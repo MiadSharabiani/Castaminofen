@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { feedTestHelpers } from './feed-processor';
 
 describe('RSS normalization helpers', () => {
@@ -25,5 +25,18 @@ describe('RSS normalization helpers', () => {
   it('creates stable bounded slugs even for Persian titles', () => {
     expect(feedTestHelpers.createSlug('A New Episode', 'abcdef012345')).toBe('a-new-episode-abcdef0123');
     expect(feedTestHelpers.createSlug('قسمت جدید', 'abcdef012345')).toBe('audio-abcdef0123');
+  });
+
+  it('preserves discovery source identity when an RSS feed is imported', async () => {
+    const query = vi.fn()
+      .mockResolvedValueOnce({ rows: [{ provider: 'apple-podcasts', externalId: '123', externalUrl: 'https://example.com/podcast', feedUrl: 'https://example.com/feed.xml' }] })
+      .mockResolvedValueOnce({ rows: [] });
+    await feedTestHelpers.preserveSourceIdentity(
+      { query } as never,
+      { url: 'https://example.com/feed.xml', canonicalUrl: 'https://example.com/feed.xml', candidateId: 'candidate-1' },
+      'podcast-1'
+    );
+    expect(query.mock.calls[1]?.[0]).toContain('INSERT INTO podcast_source_identities');
+    expect(query.mock.calls[1]?.[1]).toEqual(expect.arrayContaining(['podcast-1', 'apple-podcasts', '123']));
   });
 });

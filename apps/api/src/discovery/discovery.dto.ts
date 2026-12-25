@@ -1,6 +1,6 @@
 import { Transform, Type } from 'class-transformer';
 import {
-  IsBoolean, IsEnum, IsInt, IsObject, IsOptional, IsString, IsUrl,
+  IsBoolean, IsEnum, IsInt, IsObject, IsOptional, IsString, IsUrl, Matches,
   Max, MaxLength, Min
 } from 'class-validator';
 import {
@@ -10,7 +10,7 @@ import {
 } from '../generated/prisma/enums';
 
 export class CreateDiscoverySourceDto {
-  @IsString() @MaxLength(80) key!: string;
+  @IsString() @Matches(/^[a-z][a-z0-9_-]{1,79}$/) key!: string;
   @IsString() @MaxLength(180) name!: string;
   @IsEnum(DiscoverySourceType) providerType!: DiscoverySourceType;
   @IsOptional() @IsBoolean() enabled?: boolean;
@@ -26,7 +26,7 @@ export class UpdateDiscoverySourceDto {
 export class CandidateQueryDto {
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) page?: number;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) pageSize?: number;
-  @IsOptional() @IsString() q?: string;
+  @IsOptional() @IsString() @MaxLength(200) q?: string;
   @IsOptional() @IsEnum(DiscoveredPodcastStatus) status?: DiscoveredPodcastStatus;
   @IsOptional() @IsEnum(PersianLanguageClassification) classification?: PersianLanguageClassification;
   @IsOptional() @IsString() sourceId?: string;
@@ -44,12 +44,16 @@ export class ReclassifyDto {
 }
 
 export class MergeDuplicateDto {
-  @IsString() targetPodcastId!: string;
+  @IsString() @MaxLength(128) targetPodcastId!: string;
   @IsOptional() @IsString() @MaxLength(2000) reason?: string;
 }
 
 export class ManualDiscoveryDto {
-  @IsOptional() @IsUrl({ require_protocol: true, protocols: ['http', 'https'] }) feedUrl?: string;
-  @IsOptional() @IsUrl({ require_protocol: true, protocols: ['http', 'https'] }) websiteUrl?: string;
-  @IsOptional() @IsUrl({ require_protocol: true, protocols: ['http', 'https'] }) externalUrl?: string;
+  @IsOptional() @IsString() @MaxLength(2048) @IsUrl({ require_protocol: true, protocols: ['http', 'https'] }) feedUrl?: string;
+  @IsOptional() @IsString() @MaxLength(2048) @IsUrl({ require_protocol: true, protocols: ['http', 'https'] }) websiteUrl?: string;
+  @IsOptional() @IsString() @MaxLength(2048) @IsUrl({ require_protocol: true, protocols: ['http', 'https'] }) externalUrl?: string;
+}
+
+export class RunDiscoveryDto {
+  @IsOptional() @IsString() @MaxLength(128) sourceId?: string;
 }

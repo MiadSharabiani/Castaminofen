@@ -12,6 +12,9 @@ describe('Apple Podcasts provider', () => {
     const result = await provider.search({ term: 'پادکست', limit: 1 });
     expect(result.candidates[0]?.externalId).toBe('123');
     expect(result.candidates[0]?.feedUrl).toBe('https://example.com/feed.xml');
+    expect(result.nextPage).toBe(2);
+    const requestUrl = vi.mocked(fetch).mock.calls[0]?.[0];
+    expect(String(requestUrl)).toContain('offset=0');
   });
 
   it('rejects invalid provider responses', async () => {

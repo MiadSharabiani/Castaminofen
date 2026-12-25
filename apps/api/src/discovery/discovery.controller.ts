@@ -7,7 +7,7 @@ import { AdminRolesGuard } from '../common/guards/admin-roles.guard';
 import { RequireAdminRoles } from '../common/decorators/require-admin-roles.decorator';
 import type {
   CandidateQueryDto, CreateDiscoverySourceDto, DecisionDto, ManualDiscoveryDto,
-  MergeDuplicateDto, ReclassifyDto, UpdateDiscoverySourceDto
+  MergeDuplicateDto, ReclassifyDto, RunDiscoveryDto, UpdateDiscoverySourceDto
 } from './discovery.dto';
 import { DiscoveryService } from './discovery.service';
 
@@ -28,7 +28,7 @@ export class DiscoveryController {
   @Get('sources/:id/history') sourceHistory(@Param('id') id: string) { return this.discovery.sourceHistory(id); }
   @Get('candidates') candidates(@Query() query: CandidateQueryDto) { return this.discovery.candidates(query); }
   @Get('candidates/:id') candidate(@Param('id') id: string) { return this.discovery.candidate(id); }
-  @Post('run') run(@Body() body: { sourceId?: string }) { return this.discovery.runDiscovery(body.sourceId); }
+  @Post('run') run(@Body() body: RunDiscoveryDto) { return this.discovery.runDiscovery(body.sourceId); }
   @Get('runs') runs() { return this.discovery.runs(); }
   @Get('runs/:id') runDetail(@Param('id') id: string) { return this.discovery.runDetail(id); }
   @Get('review-queue') reviewQueue(@Query() query: CandidateQueryDto) { return this.discovery.reviewQueue(query); }

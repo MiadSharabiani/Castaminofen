@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { XMLParser } from 'fast-xml-parser';
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 import { safeHttpFetch } from '../discovery/secure-http';
 
 const parser = new XMLParser({
@@ -62,10 +62,30 @@ export const feedTestHelpers = {
   sanitizeDescription: cleanHtml,
   parseDuration: duration,
   validateHttpUrl: safeHttpUrl,
-  createSlug: slug
+  createSlug: slug,
+  preserveSourceIdentity
 };
 
 export interface FeedJob { url: string; canonicalUrl: string; source?: string; candidateId?: string; }
+
+async function preserveSourceIdentity(client: PoolClient, job: FeedJob, podcastId: string): Promise<void> {
+  if (!job.candidateId) return;
+  const identity = await client.query<{ provider: string; externalId: string; externalUrl: string | null; feedUrl: string | null }>(
+    `SELECT s.key AS provider,d."externalId",d."externalUrl",d."feedUrl"
+     FROM discovered_podcasts d JOIN discovery_sources s ON s.id=d."sourceId"
+     WHERE d.id=$1`,
+    [job.candidateId]
+  );
+  const row = identity.rows[0];
+  if (!row?.externalId) return;
+  await client.query(
+    `INSERT INTO podcast_source_identities ("id","podcastId","provider","externalId","externalUrl","feedUrl","createdAt","updatedAt")
+     VALUES ($1,$2,$3,$4,$5,$6,now(),now())
+     ON CONFLICT ("provider","externalId") DO UPDATE SET
+       "podcastId"=EXCLUDED."podcastId","externalUrl"=EXCLUDED."externalUrl","feedUrl"=EXCLUDED."feedUrl","updatedAt"=now()`,
+    [randomUUID(), podcastId, row.provider, row.externalId, row.externalUrl, row.feedUrl]
+  );
+}
 
 export async function processFeed(pool: Pool, job: FeedJob): Promise<Record<string, number | string>> {
   const client = await pool.connect();
@@ -102,6 +122,7 @@ export async function processFeed(pool: Pool, job: FeedJob): Promise<Record<stri
           `UPDATE discovered_podcasts SET "podcastId"=$2,status='IMPORTED',"importedAt"=now(),"updatedAt"=now() WHERE id=$1`,
           [job.candidateId,prior.rows[0].existingPodcastId]
         );
+        await preserveSourceIdentity(client, job, prior.rows[0].existingPodcastId);
       }
       await client.query('COMMIT');
       return { status: 'not-modified', episodesSeen: 0, episodesAdded: 0, episodesUpdated: 0 };
@@ -152,6 +173,7 @@ export async function processFeed(pool: Pool, job: FeedJob): Promise<Record<stri
         [currentPodcastId, feedTitle.slice(0,180), feedDescription, language, feedAuthor, website, image, podcastExplicit]
       );
     }
+    await preserveSourceIdentity(client, job, currentPodcastId);
     const normalizedCategories = categoryNames.length ? categoryNames : (language.toLowerCase().startsWith('fa') ? ['فارسی'] : []);
     for (const categoryName of normalizedCategories) {
       const knownCategorySlugs: Record<string,string> = { 'فارسی':'persian', 'technology':'technology', 'فناوری':'technology', 'culture':'culture-art', 'فرهنگ و هنر':'culture-art', 'history':'history', 'تاریخ':'history', 'science':'science', 'علم و دانش':'science', 'business':'business', 'کسب‌وکار':'business', 'lifestyle':'lifestyle', 'سبک زندگی':'lifestyle', 'news':'news-analysis', 'اخبار و تحلیل':'news-analysis', 'storytelling':'storytelling', 'روایت و داستان':'storytelling' };

@@ -533,22 +533,36 @@ model DiscoverySource {
 }
 
 model DiscoveryRun {
-  id                 String               @id @default(cuid())
-  status             DiscoveryRunStatus   @default(QUEUED)
-  startedAt          DateTime?            @db.Timestamptz(3)
-  finishedAt         DateTime?            @db.Timestamptz(3)
-  sourcesAttempted   Int                  @default(0)
-  candidatesFound    Int                  @default(0)
-  candidatesApproved Int                  @default(0)
-  candidatesRejected Int                  @default(0)
-  candidatesReviewed Int                  @default(0)
-  errorMessage       String?              @db.VarChar(2000)
-  createdAt          DateTime             @default(now()) @db.Timestamptz(3)
-  sourceRuns         DiscoverySourceRun[]
-  candidates         DiscoveredPodcast[]
+  id                    String                  @id @default(cuid())
+  status                DiscoveryRunStatus      @default(QUEUED)
+  startedAt             DateTime?               @db.Timestamptz(3)
+  finishedAt            DateTime?               @db.Timestamptz(3)
+  sourcesAttempted      Int                     @default(0)
+  candidatesFound       Int                     @default(0)
+  candidatesApproved    Int                     @default(0)
+  candidatesRejected    Int                     @default(0)
+  candidatesReviewed    Int                     @default(0)
+  errorMessage          String?                 @db.VarChar(2000)
+  createdAt             DateTime                @default(now()) @db.Timestamptz(3)
+  sourceRuns            DiscoverySourceRun[]
+  candidates            DiscoveredPodcast[]
+  candidateObservations DiscoveryRunCandidate[]
 
   @@index([status, createdAt])
   @@map("discovery_runs")
+}
+
+model DiscoveryRunCandidate {
+  discoveryRunId String
+  candidateId    String
+  status         DiscoveredPodcastStatus
+  observedAt     DateTime                @default(now()) @db.Timestamptz(3)
+  discoveryRun   DiscoveryRun            @relation(fields: [discoveryRunId], references: [id], onDelete: Cascade)
+  candidate      DiscoveredPodcast       @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+
+  @@id([discoveryRunId, candidateId])
+  @@index([discoveryRunId, status])
+  @@map("discovery_run_candidates")
 }
 
 model DiscoverySourceRun {
@@ -602,6 +616,7 @@ model DiscoveredPodcast {
   duplicates             DiscoveredPodcast[]            @relation("DiscoveredPodcastDuplicate")
   languageAssessments    PodcastLanguageAssessment[]
   decisions              DiscoveryDecision[]
+  runObservations        DiscoveryRunCandidate[]
 
   @@unique([sourceId, externalId])
   @@index([status, languageClassification, lastDiscoveredAt])

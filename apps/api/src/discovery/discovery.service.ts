@@ -76,19 +76,21 @@ export class DiscoveryService implements OnModuleDestroy {
   }
 
   async sources() {
-    return this.prisma.discoverySource.findMany({
+    const sources = await this.prisma.discoverySource.findMany({
       orderBy: { key: 'asc' },
       select: {
         id: true, key: true, name: true, providerType: true, enabled: true,
         lastRunAt: true, lastSuccessAt: true, lastError: true, createdAt: true, updatedAt: true,
+        configuration: true,
         _count: { select: { candidates: true, sourceRuns: true } }
       }
     });
+    return sources.map((source) => ({ ...source, configuration: this.sanitizeConfiguration(source.configuration) }));
   }
 
   async createSource(dto: CreateDiscoverySourceDto) {
     this.assertNoSecrets(dto.configuration);
-    return this.prisma.discoverySource.create({
+    const source = await this.prisma.discoverySource.create({
       data: {
         key: dto.key,
         name: dto.name,
@@ -98,27 +100,31 @@ export class DiscoveryService implements OnModuleDestroy {
       },
       select: {
         id: true, key: true, name: true, providerType: true, enabled: true,
-        lastRunAt: true, lastSuccessAt: true, lastError: true, createdAt: true, updatedAt: true
+        lastRunAt: true, lastSuccessAt: true, lastError: true, createdAt: true, updatedAt: true,
+        configuration: true
       }
     });
+    return { ...source, configuration: this.sanitizeConfiguration(source.configuration) };
   }
 
   async updateSource(id: string, dto: UpdateDiscoverySourceDto) {
-    const source = await this.prisma.discoverySource.findUnique({ where: { id } });
-    if (!source) throw new NotFoundException('Discovery source not found');
+    const existingSource = await this.prisma.discoverySource.findUnique({ where: { id } });
+    if (!existingSource) throw new NotFoundException('Discovery source not found');
     this.assertNoSecrets(dto.configuration);
     const data: Prisma.DiscoverySourceUpdateInput = {};
     if (dto.name !== undefined) data.name = dto.name;
     if (dto.enabled !== undefined) data.enabled = dto.enabled;
     if (dto.configuration !== undefined) data.configuration = dto.configuration as never;
-    return this.prisma.discoverySource.update({
+    const updatedSource = await this.prisma.discoverySource.update({
       where: { id },
       data,
       select: {
         id: true, key: true, name: true, providerType: true, enabled: true,
-        lastRunAt: true, lastSuccessAt: true, lastError: true, createdAt: true, updatedAt: true
+        lastRunAt: true, lastSuccessAt: true, lastError: true, createdAt: true, updatedAt: true,
+        configuration: true
       }
     });
+    return { ...updatedSource, configuration: this.sanitizeConfiguration(updatedSource.configuration) };
   }
 
   async deleteSource(id: string) {
@@ -228,9 +234,13 @@ export class DiscoveryService implements OnModuleDestroy {
             source: { select: { id: true, key: true, name: true, providerType: true, enabled: true } }
           }
         },
-        candidates: {
+        candidateObservations: {
           include: {
-            source: { select: { id: true, key: true, name: true, providerType: true, enabled: true } }
+            candidate: {
+              include: {
+                source: { select: { id: true, key: true, name: true, providerType: true, enabled: true } }
+              }
+            }
           }
         }
       }
@@ -338,7 +348,9 @@ export class DiscoveryService implements OnModuleDestroy {
     if (!target) throw new NotFoundException('Target podcast not found');
     if (candidate.podcastId === dto.targetPodcastId) throw new BadRequestException('Source and target podcasts are identical');
     return this.prisma.$transaction(async (tx) => {
-      const identities = await tx.podcastSourceIdentity.findMany({ where: { podcastId: candidate.podcastId! } });
+      const sourcePodcastId = candidate.podcastId;
+      if (!sourcePodcastId) throw new BadRequestException('Candidate is not linked to a source podcast');
+      const identities = await tx.podcastSourceIdentity.findMany({ where: { podcastId: sourcePodcastId } });
       for (const identity of identities) {
         await tx.podcastSourceIdentity.upsert({
           where: { provider_externalId: { provider: identity.provider, externalId: identity.externalId } },
@@ -346,17 +358,48 @@ export class DiscoveryService implements OnModuleDestroy {
           update: { podcastId: dto.targetPodcastId, externalUrl: identity.externalUrl, feedUrl: identity.feedUrl }
         });
       }
-      const sourceEpisodes = await tx.episode.findMany({ where: { podcastId: candidate.podcastId! }, select: { id: true, guid: true } });
+      const sourceEpisodes = await tx.episode.findMany({ where: { podcastId: sourcePodcastId }, select: { id: true, guid: true } });
       for (const episode of sourceEpisodes) {
         const targetEpisode = await tx.episode.findFirst({ where: { podcastId: dto.targetPodcastId, guid: episode.guid }, select: { id: true } });
         if (!targetEpisode) await tx.episode.update({ where: { id: episode.id }, data: { podcastId: dto.targetPodcastId } });
       }
+      const [sourceFeeds, targetFeeds, sourceCategories, sourceTags] = await Promise.all([
+        tx.podcastFeed.findMany({ where: { podcastId: sourcePodcastId }, select: { id: true, canonicalUrl: true } }),
+        tx.podcastFeed.findMany({ where: { podcastId: dto.targetPodcastId }, select: { canonicalUrl: true } }),
+        tx.podcastCategory.findMany({ where: { podcastId: sourcePodcastId }, select: { categoryId: true } }),
+        tx.podcastTag.findMany({ where: { podcastId: sourcePodcastId }, select: { tagId: true } })
+      ]);
+      const targetFeedUrls = new Set(targetFeeds.map((feed) => feed.canonicalUrl));
+      for (const feed of sourceFeeds) {
+        if (!targetFeedUrls.has(feed.canonicalUrl)) {
+          await tx.podcastFeed.update({ where: { id: feed.id }, data: { podcastId: dto.targetPodcastId } });
+          targetFeedUrls.add(feed.canonicalUrl);
+        }
+      }
+      if (sourceCategories.length) {
+        await tx.podcastCategory.createMany({
+          data: sourceCategories.map((category) => ({ podcastId: dto.targetPodcastId, categoryId: category.categoryId })),
+          skipDuplicates: true
+        });
+      }
+      if (sourceTags.length) {
+        await tx.podcastTag.createMany({
+          data: sourceTags.map((tag) => ({ podcastId: dto.targetPodcastId, tagId: tag.tagId })),
+          skipDuplicates: true
+        });
+      }
+      const [sourceEpisodeCount, targetEpisodeCount] = await Promise.all([
+        tx.episode.count({ where: { podcastId: sourcePodcastId, status: 'PUBLISHED' } }),
+        tx.episode.count({ where: { podcastId: dto.targetPodcastId, status: 'PUBLISHED' } })
+      ]);
+      await tx.podcast.update({ where: { id: sourcePodcastId }, data: { totalEpisodes: sourceEpisodeCount } });
+      await tx.podcast.update({ where: { id: dto.targetPodcastId }, data: { totalEpisodes: targetEpisodeCount } });
       await tx.discoveredPodcast.update({ where: { id }, data: { podcastId: dto.targetPodcastId, status: DiscoveredPodcastStatus.DUPLICATE } });
       await tx.discoveryDecision.create({
-        data: { id: randomUUID(), candidateId: id, actorUserId: actorId, type: DiscoveryDecisionType.MERGED, reason: dto.reason ?? null, metadata: { sourcePodcastId: candidate.podcastId, targetPodcastId: dto.targetPodcastId } }
+        data: { id: randomUUID(), candidateId: id, actorUserId: actorId, type: DiscoveryDecisionType.MERGED, reason: dto.reason ?? null, metadata: { sourcePodcastId, targetPodcastId: dto.targetPodcastId } }
       });
       await tx.auditLog.create({
-        data: { actorUserId: actorId, action: 'discovery.duplicate_merged', targetType: 'discovered_podcast', targetId: id, metadata: { sourcePodcastId: candidate.podcastId, targetPodcastId: dto.targetPodcastId, reason: dto.reason ?? null } }
+        data: { actorUserId: actorId, action: 'discovery.duplicate_merged', targetType: 'discovered_podcast', targetId: id, metadata: { sourcePodcastId, targetPodcastId: dto.targetPodcastId, reason: dto.reason ?? null } }
       });
       return { merged: true, targetPodcastId: dto.targetPodcastId };
     });
@@ -450,8 +493,29 @@ export class DiscoveryService implements OnModuleDestroy {
   }
 
   private assertNoSecrets(configuration?: Record<string, unknown>): void {
-    if (configuration && ('apiKey' in configuration || 'apiSecret' in configuration)) {
+    const secretKey = /(api.?key|api.?secret|secret|password|token|authorization)/i;
+    const containsSecret = (value: unknown): boolean => {
+      if (Array.isArray(value)) return value.some(containsSecret);
+      if (!value || typeof value !== 'object') return false;
+      return Object.entries(value).some(([key, nested]) => secretKey.test(key) || containsSecret(nested));
+    };
+    if (configuration && containsSecret(configuration)) {
       throw new BadRequestException('Provider credentials must be configured through server-side environment variables');
     }
+  }
+
+  private sanitizeConfiguration(value: unknown): Record<string, unknown> {
+    const secretKey = /(api.?key|api.?secret|secret|password|token|authorization)/i;
+    const sanitize = (nested: unknown): unknown => {
+      if (Array.isArray(nested)) return nested.map(sanitize);
+      if (!nested || typeof nested !== 'object') return nested;
+      return Object.fromEntries(Object.entries(nested)
+        .filter(([key]) => !secretKey.test(key))
+        .map(([key, item]) => [key, sanitize(item)]));
+    };
+    const sanitized = sanitize(value);
+    return sanitized && typeof sanitized === 'object' && !Array.isArray(sanitized)
+      ? sanitized as Record<string, unknown>
+      : {};
   }
 }

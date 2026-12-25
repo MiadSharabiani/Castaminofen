@@ -18,8 +18,11 @@ type Overview = {
 };
 type Source = {
   id: string; key: string; name: string; providerType: string; enabled: boolean; lastRunAt?: string | null;
-  lastSuccessAt?: string | null; lastError?: string | null; _count: { candidates: number; sourceRuns: number };
+  lastSuccessAt?: string | null; lastError?: string | null;
+  configuration: Record<string, unknown>;
+  _count: { candidates: number; sourceRuns: number };
 };
+type SourcePerformance = { key: string; name: string; _count: { candidates: number; sourceRuns: number } };
 
 export function PersianPodcastDiscoveryCenter({ locale }: { locale: Locale }) {
   const fa = locale === 'fa';
@@ -27,6 +30,7 @@ export function PersianPodcastDiscoveryCenter({ locale }: { locale: Locale }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [overview, setOverview] = useState<Overview | null>(null);
+  const [sourcePerformance, setSourcePerformance] = useState<SourcePerformance[]>([]);
   const [sources, setSources] = useState<Source[]>([]);
   const [candidates, setCandidates] = useState<Candidate[]>([]);
   const [runs, setRuns] = useState<Array<Record<string, unknown>>>([]);
@@ -44,7 +48,14 @@ export function PersianPodcastDiscoveryCenter({ locale }: { locale: Locale }) {
   const load = useCallback(async () => {
     setLoading(true); setError('');
     try {
-      if (tab === 'overview') setOverview(await authenticatedRequest<Overview>('/discovery/overview'));
+      if (tab === 'overview') {
+        const [overviewResult, sourceResult] = await Promise.all([
+          authenticatedRequest<Overview>('/discovery/overview'),
+          authenticatedRequest<SourcePerformance[]>('/discovery/analytics/sources')
+        ]);
+        setOverview(overviewResult);
+        setSourcePerformance(sourceResult);
+      }
       if (tab === 'sources') setSources(await authenticatedRequest<Source[]>('/discovery/sources'));
       if (tab === 'candidates' || tab === 'review' || tab === 'duplicates') {
         const path = tab === 'review' ? '/discovery/review-queue' : tab === 'duplicates' ? '/discovery/duplicates' : '/discovery/candidates';
@@ -88,6 +99,11 @@ export function PersianPodcastDiscoveryCenter({ locale }: { locale: Locale }) {
     ['duplicates', fa ? 'تکراری‌ها' : 'Duplicates'], ['runs', fa ? 'تاریخچه همگام‌سازی' : 'Sync history'],
     ['analytics', fa ? 'تحلیل زبان' : 'Language analytics'], ['feeds', fa ? 'سلامت فیدها' : 'Feed health']
   ];
+  const maxCandidates = Math.max(1, ...(overview?.recentRuns.map((run) => run.candidatesFound) ?? [0]));
+  const languageRows = analytics.filter((item) => typeof item.languageClassification === 'string');
+  const maxLanguageCount = Math.max(1, ...languageRows.map((item) =>
+    Number((item._count as { _all?: number } | undefined)?._all ?? 0)
+  ));
 
   return <section className="admin-panel" dir={fa ? 'rtl' : 'ltr'}>
     <div className="admin-panel-title"><div><span className="admin-kicker">PERSIAN PODCAST DISCOVERY</span><h2>{fa ? 'مرکز کشف پادکست‌های فارسی' : 'Persian Podcast Discovery Center'}</h2></div></div>
@@ -95,11 +111,25 @@ export function PersianPodcastDiscoveryCenter({ locale }: { locale: Locale }) {
     {error && <p className="admin-error" role="alert">{error}</p>}
     {loading && <p className="admin-loading">{fa ? 'در حال بارگذاری…' : 'Loading…'}</p>}
 
-    {tab === 'overview' && overview && <div className="admin-stats">{[
+    {tab === 'overview' && overview && <><div className="admin-stats">{[
       [overview.totalDiscovered, fa ? 'کل کشف‌شده‌ها' : 'Discovered'], [overview.confirmedPersian, fa ? 'فارسی تأییدشده' : 'Confirmed Persian'],
       [overview.importedPodcasts, fa ? 'واردشده' : 'Imported'], [overview.pendingReviews, fa ? 'در انتظار بررسی' : 'Pending review'],
       [overview.failedFeeds, fa ? 'فیدهای ناموفق' : 'Failed feeds'], [overview.enabledSources, fa ? 'منابع فعال' : 'Enabled sources']
-    ].map(([value, label]) => <article key={String(label)}><strong>{Number(value).toLocaleString(fa ? 'fa-IR' : 'en-US')}</strong><span>{String(label)}</span></article>)}</div>}
+    ].map(([value, label]) => <article key={String(label)}><strong>{Number(value).toLocaleString(fa ? 'fa-IR' : 'en-US')}</strong><span>{String(label)}</span></article>)}</div>
+      <section className="admin-panel">
+        <h3>{fa ? 'روندهای اخیر کشف' : 'Recent discovery runs'}</h3>
+        <div className="discovery-trend-chart" aria-label={fa ? 'روندهای کشف' : 'Discovery trend'}>
+          {overview.recentRuns.map((run) => <div key={run.id} title={`${run.candidatesFound} candidates`}><i style={{ height: `${Math.max(8, Math.round((run.candidatesFound / maxCandidates) * 100))}%` }} /><span>{run.candidatesFound}</span></div>)}
+        </div>
+        {overview.recentRuns.map((run) => <div className="admin-row" key={run.id}><span><b>{run.status}</b><small>{run.createdAt} · {run.candidatesFound} {fa ? 'کاندیدا' : 'candidates'} · {run.candidatesApproved} {fa ? 'تایید' : 'approved'}</small></span></div>)}
+        {!overview.recentRuns.length && <p className="admin-empty">{fa ? 'روندی ثبت نشده است.' : 'No discovery runs.'}</p>}
+      </section>
+      <section className="admin-panel">
+        <h3>{fa ? 'عملکرد منابع' : 'Source performance'}</h3>
+        {sourcePerformance.map((source) => <div className="admin-row" key={source.key}><span><b>{source.name}</b><small>{source._count.candidates} {fa ? 'کاندیدا' : 'candidates'} · {source._count.sourceRuns} {fa ? 'اجرای منبع' : 'source runs'}</small></span></div>)}
+        {!sourcePerformance.length && <p className="admin-empty">{fa ? 'منبعی ثبت نشده است.' : 'No source performance data.'}</p>}
+      </section>
+    </>}
 
     {tab === 'sources' && <>
       <form className="admin-row" onSubmit={(event) => { event.preventDefault(); void action(() => authenticatedRequest('/discovery/manual', { method: 'POST', body: JSON.stringify({ feedUrl: manualUrl }) })); }}>
@@ -109,6 +139,17 @@ export function PersianPodcastDiscoveryCenter({ locale }: { locale: Locale }) {
       {sources.map((source) => <div className="admin-row" key={source.id}><span><b>{source.name}</b><small>{source.providerType} · {source._count.candidates} {fa ? 'کاندیدا' : 'candidates'} · {source.enabled ? (fa ? 'فعال' : 'Enabled') : (fa ? 'غیرفعال' : 'Disabled')}</small>{source.lastError && <small>{source.lastError}</small>}</span><span className="admin-actions">
         <button type="button" onClick={() => void action(() => authenticatedRequest(`/discovery/sources/${source.id}/run`, { method: 'POST' }))}>{fa ? 'اجرای اکنون' : 'Run now'}</button>
         <button type="button" onClick={() => void action(() => authenticatedRequest(`/discovery/sources/${source.id}`, { method: 'PATCH', body: JSON.stringify({ enabled: !source.enabled }) }))}>{source.enabled ? (fa ? 'غیرفعال‌سازی' : 'Disable') : (fa ? 'فعال‌سازی' : 'Enable')}</button>
+        <button type="button" onClick={() => {
+          const raw = window.prompt(fa ? 'تنظیمات JSON منبع' : 'Source JSON configuration', JSON.stringify(source.configuration, null, 2));
+          if (!raw) return;
+          try {
+            const configuration = JSON.parse(raw) as unknown;
+            if (!configuration || typeof configuration !== 'object' || Array.isArray(configuration)) throw new Error(fa ? 'تنظیمات باید یک object JSON باشد.' : 'Configuration must be a JSON object.');
+            void action(() => authenticatedRequest(`/discovery/sources/${source.id}`, { method: 'PATCH', body: JSON.stringify({ configuration }) }));
+          } catch (cause) {
+            setError(cause instanceof Error ? cause.message : (fa ? 'JSON نامعتبر است.' : 'Invalid JSON.'));
+          }
+        }}>{fa ? 'پیکربندی' : 'Configure'}</button>
         <button type="button" onClick={async () => { setSourceHistory(await authenticatedRequest<Array<Record<string, unknown>>>(`/discovery/sources/${source.id}/history`)); }}>{fa ? 'تاریخچه' : 'History'}</button>
       </span></div>)}
       {!sources.length && !loading && <p className="admin-empty">{fa ? 'منبعی تعریف نشده است.' : 'No discovery sources.'}</p>}
@@ -129,7 +170,15 @@ export function PersianPodcastDiscoveryCenter({ locale }: { locale: Locale }) {
     </>}
 
     {tab === 'runs' && runs.map((run, index) => <div className="admin-row" key={String(run.id ?? index)}><span><b>{String(run.status ?? '')}</b><small>{String(run.startedAt ?? '')} · {String(run.candidatesFound ?? 0)} {fa ? 'کاندیدا' : 'candidates'} · {String(run.candidatesApproved ?? 0)} {fa ? 'تایید' : 'approved'}</small>{Boolean(run.errorMessage) && <small>{String(run.errorMessage)}</small>}</span></div>)}
-    {tab === 'analytics' && analytics.map((item, index) => <div className="admin-row" key={String(item.id ?? item.languageClassification ?? index)}><span><b>{String(item.languageClassification ?? item.key ?? item.status ?? '')}</b><small>{JSON.stringify(item)}</small></span></div>)}
+    {tab === 'analytics' && <>
+      <div className="discovery-trend-chart" aria-label={fa ? 'توزیع زبان' : 'Language distribution'}>
+        {languageRows.map((item) => {
+          const count = Number((item._count as { _all?: number } | undefined)?._all ?? 0);
+          return <div key={String(item.languageClassification)} title={`${String(item.languageClassification)}: ${count}`}><i style={{ height: `${Math.max(8, Math.round((count / maxLanguageCount) * 100))}%` }} /><span>{count}</span></div>;
+        })}
+      </div>
+      {analytics.map((item, index) => <div className="admin-row" key={String(item.id ?? item.languageClassification ?? index)}><span><b>{String(item.languageClassification ?? item.key ?? item.status ?? '')}</b><small>{JSON.stringify(item)}</small></span></div>)}
+    </>}
     {tab === 'feeds' && feeds.map((feed, index) => <div className="admin-row" key={String(feed.id ?? index)}><span><b>{String(feed.url ?? '')}</b><small>{String(feed.lastHttpStatus ?? '—')} · {String(feed.lastError ?? '')}</small></span><button type="button" onClick={() => void action(() => authenticatedRequest(`/discovery/feeds/${String(feed.id)}/sync`, { method: 'POST' }))}>{fa ? 'همگام‌سازی' : 'Sync'}</button></div>)}
 
     {selected && <section className="admin-panel"><h3>{fa ? 'جزئیات کاندیدا' : 'Candidate details'}</h3><pre>{JSON.stringify(selected, null, 2)}</pre></section>}

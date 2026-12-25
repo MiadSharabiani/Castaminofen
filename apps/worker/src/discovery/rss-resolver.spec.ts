@@ -22,4 +22,14 @@ describe('RSS resolver', () => {
   it('rejects XML without a podcast channel', () => {
     expect(parseFeedDocument('<root><item/></root>', 'https://example.com/feed')).toBeNull();
   });
+
+  it('accepts guid-only items supported by the existing RSS importer', () => {
+    const feed = parseFeedDocument(`
+      <rss><channel>
+        <title>Podcast</title>
+        <item><guid>episode-1</guid><description>Episode description</description></item>
+      </channel></rss>
+    `, 'https://example.com/feed');
+    expect(feed?.episodeSamples[0]?.title).toBe('Untitled episode');
+  });
 });
