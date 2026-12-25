@@ -60,7 +60,7 @@ export async function detectDuplicate(pool: Pool, candidateId: string, candidate
   }
   const metadata = await pool.query<{ id: string; title: string; author: string | null; websiteUrl: string | null }>(
     `SELECT id,title,author,"websiteUrl" FROM podcasts
-     WHERE deletedAt IS NULL
+     WHERE "deletedAt" IS NULL
        AND (lower(title)=lower($1)
          OR ($2<>'' AND author IS NOT NULL AND lower(author)=lower($2))
          OR ($3<>'' AND "websiteUrl" IS NOT NULL AND "websiteUrl" ILIKE '%' || $3 || '%'))
