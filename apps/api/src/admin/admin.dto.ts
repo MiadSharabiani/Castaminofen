@@ -1,4 +1,4 @@
-import { Allow, ArrayMaxSize, IsArray, IsBoolean, IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
+import { Allow, ArrayMaxSize, IsArray, IsBoolean, IsEmail, IsIn, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
 export class UpdateUserStatusDto { @IsIn(['ACTIVE', 'SUSPENDED']) status!: 'ACTIVE' | 'SUSPENDED'; @IsOptional() @IsString() @MaxLength(500) reason?: string; }
 export class UpdatePodcastModerationDto { @IsIn(['DRAFT', 'PUBLISHED', 'ARCHIVED']) status!: 'DRAFT' | 'PUBLISHED' | 'ARCHIVED'; @IsOptional() @IsString() @MaxLength(500) reason?: string; }
 export class UpdateEpisodeModerationDto { @IsIn(['DRAFT', 'PUBLISHED', 'FAILED']) status!: 'DRAFT' | 'PUBLISHED' | 'FAILED'; @IsOptional() @IsString() @MaxLength(500) reason?: string; }
@@ -9,3 +9,10 @@ export class UpdateSettingDto { @IsString() @MaxLength(120) key!: string; @Allow
 export class ModerateSocialContentDto { @IsIn(['HIDE', 'RESTORE']) action!: 'HIDE' | 'RESTORE'; @IsOptional() @IsString() @MaxLength(1000) reason?: string; }
 
 export class UpdateSectionHeadingAccessDto { @IsArray() @ArrayMaxSize(200) @IsString({ each: true }) userIds!: string[]; }
+
+export class UpdatePodcastAccountDto {
+  @IsOptional() @IsString() @MinLength(1) @MaxLength(80) displayName?: string;
+  @IsOptional() @IsEmail() @MaxLength(320) email?: string;
+  @IsOptional() @IsString() @MinLength(8) @MaxLength(128) password?: string;
+  @IsOptional() @IsIn(['ACTIVE', 'SUSPENDED']) status?: 'ACTIVE' | 'SUSPENDED';
+}

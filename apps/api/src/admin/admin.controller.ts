@@ -1,4 +1,4 @@
-import { Inject, Body, Controller, Get, Param, Patch, Query, Req, UseGuards, DefaultValuePipe, ParseIntPipe } from '@nestjs/common';
+import { Inject, Body, Controller, Delete, Get, Param, Patch, Query, Req, UseGuards, DefaultValuePipe, ParseIntPipe } from '@nestjs/common';
 import { ApiExtraModels, ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import type { AuthenticatedRequest } from '../common/guards/access-token.guard';
 import { AccessTokenGuard } from '../common/guards/access-token.guard';
@@ -6,9 +6,9 @@ import { AdminRolesGuard } from '../common/guards/admin-roles.guard';
 import { RequireAdminRoles } from '../common/decorators/require-admin-roles.decorator';
 import { AllowGrantedSettingsAccess } from '../common/decorators/allow-granted-settings-access.decorator';
 import { AdminService } from './admin.service';
-import { UpdateEpisodeModerationDto, UpdateFeaturedDto, UpdatePodcastModerationDto, UpdateReportDto, UpdateSettingDto, UpdateUserStatusDto, ModerateSocialContentDto, UpdateSectionHeadingAccessDto } from './admin.dto';
+import { UpdateEpisodeModerationDto, UpdateFeaturedDto, UpdatePodcastAccountDto, UpdatePodcastModerationDto, UpdateReportDto, UpdateSettingDto, UpdateUserStatusDto, ModerateSocialContentDto, UpdateSectionHeadingAccessDto } from './admin.dto';
 
-@ApiExtraModels(UpdateEpisodeModerationDto, UpdateFeaturedDto, UpdatePodcastModerationDto, UpdateReportDto, UpdateSettingDto, UpdateUserStatusDto, ModerateSocialContentDto, UpdateSectionHeadingAccessDto)
+@ApiExtraModels(UpdateEpisodeModerationDto, UpdateFeaturedDto, UpdatePodcastAccountDto, UpdatePodcastModerationDto, UpdateReportDto, UpdateSettingDto, UpdateUserStatusDto, ModerateSocialContentDto, UpdateSectionHeadingAccessDto)
 @ApiTags('Platform administration') @ApiBearerAuth() @UseGuards(AccessTokenGuard, AdminRolesGuard) @Controller('admin')
 @RequireAdminRoles('SUPER_ADMIN', 'PLATFORM_ADMIN', 'MODERATOR')
 export class AdminController {
@@ -17,6 +17,9 @@ export class AdminController {
   @Get('overview') @RequireAdminRoles('SUPER_ADMIN','PLATFORM_ADMIN') overview() { return this.admin.overview(); }
   @Get('users') @RequireAdminRoles('SUPER_ADMIN','PLATFORM_ADMIN') users(@Query('page',new DefaultValuePipe(1),ParseIntPipe) page:number,@Query('q') q?:string) { return this.admin.listUsers(page,q); }
   @Patch('users/:id/status') @RequireAdminRoles('SUPER_ADMIN','PLATFORM_ADMIN') userStatus(@Req() r:AuthenticatedRequest,@Param('id') id:string,@Body() b:UpdateUserStatusDto) { return this.admin.setUserStatus(r.auth.userId,id,b.status,b.reason); }
+  @Get('podcast-accounts') @RequireAdminRoles('SUPER_ADMIN','PLATFORM_ADMIN') podcastAccounts(@Query('page',new DefaultValuePipe(1),ParseIntPipe) page:number,@Query('q') q?:string) { return this.admin.listPodcastAccounts(page,q); }
+  @Patch('podcast-accounts/:id') @RequireAdminRoles('SUPER_ADMIN','PLATFORM_ADMIN') updatePodcastAccount(@Req() r:AuthenticatedRequest,@Param('id') id:string,@Body() b:UpdatePodcastAccountDto) { return this.admin.updatePodcastAccount(r.auth.userId,id,b); }
+  @Delete('podcast-accounts/:id') @RequireAdminRoles('SUPER_ADMIN','PLATFORM_ADMIN') deletePodcastAccount(@Req() r:AuthenticatedRequest,@Param('id') id:string) { return this.admin.deletePodcastAccount(r.auth.userId,id); }
   @Get('podcasts/options') @RequireAdminRoles('SUPER_ADMIN') podcastOptions(@Query('q') q = '') { return this.admin.podcastOptions(q); }
   @Get('podcasts') @RequireAdminRoles('SUPER_ADMIN','PLATFORM_ADMIN','MODERATOR') podcasts(@Query('page',new DefaultValuePipe(1),ParseIntPipe) page:number,@Query('status') status?:string) { return this.admin.listPodcasts(page,status); }
   @Patch('podcasts/:id/status') @RequireAdminRoles('SUPER_ADMIN','PLATFORM_ADMIN','MODERATOR') podcastStatus(@Req() r:AuthenticatedRequest,@Param('id') id:string,@Body() b:UpdatePodcastModerationDto) { return this.admin.moderatePodcast(r.auth.userId,id,b.status,b.reason); }

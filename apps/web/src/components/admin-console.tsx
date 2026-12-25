@@ -11,7 +11,7 @@ import { useTranslations } from 'next-intl';
 import { PersianPodcastDiscoveryCenter } from '@/components/persian-podcast-discovery-center';
 
 type Locale = 'fa' | 'en';
-type Section = 'overview' | 'discovery' | 'users' | 'podcasts' | 'episodes' | 'reports' | 'audit' | 'account' | 'navigation' | 'appearance';
+type Section = 'overview' | 'discovery' | 'users' | 'podcastAccounts' | 'podcasts' | 'episodes' | 'reports' | 'audit' | 'account' | 'navigation' | 'appearance';
 type NavigationSettings = { guestMobile: string[]; memberMobile: string[]; memberDesktop: string[] };
 type ComponentSettings = { globalPlayer: boolean; notifications: boolean; footer: boolean; globalSearch: boolean };
 type DiscoveryHeroSettings = { enabled: boolean; slideCount: number; intervalMs: number; selectedPodcastSlug: string };
@@ -33,6 +33,7 @@ const DEFAULT_PAGE_SECTIONS: PageSectionSettings = { ranking: { enabled: true, p
 type AppearanceAccess = { userIds: string[]; users: { id: string; email: string; profile: { displayName: string } | null }[] };
 type Overview = { counts: { users: number; activeUsers: number; podcasts: number; publishedPodcasts: number; episodes: number; publishedEpisodes: number; pendingReports: number; organizations: number }; recentUsers: { id: string; email: string; status: string; createdAt: string; profile?: { displayName: string } | null }[] };
 type UserRow = { id: string; email: string; status: string; createdAt: string; profile?: { displayName: string; handle: string | null } | null };
+type PodcastAccountRow = { id: string; email: string; status: string; profile?: { displayName: string; handle: string | null } | null; podcastsCreated: { id: string; title: string; slug: string }[] };
 type PodcastRow = { id: string; title: string; slug: string; status: string; isFeatured: boolean; _count: { episodes: number } };
 type EpisodeRow = { id: string; title: string; status: string; podcast: { id: string; title: string } };
 type ReportRow = { id: string; targetType: string; targetId: string; reason: string; details: string | null; status: string; createdAt: string; reporter: { email: string; profile?: { displayName: string } | null }; conversationContext?: { participants: {id:string;displayName:string}[]; messages: {id:string;senderId:string;body:string;createdAt:string}[] } };
@@ -48,6 +49,7 @@ export function AdminConsole({ locale }: { locale: Locale }) {
   const [section, setSection] = useState<Section>('overview');
   const [overview, setOverview] = useState<Overview | null>(null);
   const [users, setUsers] = useState<UserRow[]>([]);
+  const [podcastAccounts, setPodcastAccounts] = useState<PodcastAccountRow[]>([]);
   const [podcasts, setPodcasts] = useState<PodcastRow[]>([]);
   const [episodes, setEpisodes] = useState<EpisodeRow[]>([]);
   const [reports, setReports] = useState<ReportRow[]>([]);
@@ -101,6 +103,10 @@ export function AdminConsole({ locale }: { locale: Locale }) {
       if (section === 'users') {
         const result = await authenticatedRequest<{ items: UserRow[]; page: number; pageSize: number; total: number }>(`/admin/users?page=${page}&q=${encodeURIComponent(query)}`);
         setUsers(result.items); setPageInfo({ page: result.page, pageSize: result.pageSize, total: result.total });
+      }
+      if (section === 'podcastAccounts') {
+        const result = await authenticatedRequest<{ items: PodcastAccountRow[]; page: number; pageSize: number; total: number }>(`/admin/podcast-accounts?page=${page}&q=${encodeURIComponent(query)}`);
+        setPodcastAccounts(result.items); setPageInfo({ page: result.page, pageSize: result.pageSize, total: result.total });
       }
       if (section === 'podcasts') {
         const result = await authenticatedRequest<{ items: PodcastRow[]; page: number; pageSize: number; total: number }>(`/admin/podcasts?page=${page}${statusFilter ? `&status=${encodeURIComponent(statusFilter)}` : ''}`);
@@ -253,13 +259,25 @@ export function AdminConsole({ locale }: { locale: Locale }) {
     finally { setNavigationSaving(false); }
   }
 
+  async function editPodcastAccount(item: PodcastAccountRow) {
+    const displayName = window.prompt(fa ? 'نام حساب پادکست' : 'Podcast account name', item.profile?.displayName ?? item.podcastsCreated[0]?.title ?? '');
+    if (displayName === null) return;
+    const email = window.prompt(fa ? 'ایمیل حساب پادکست' : 'Podcast account email', item.email);
+    if (email === null) return;
+    const password = window.prompt(fa ? 'رمز جدید (حداقل ۸ کاراکتر؛ خالی بماند تا تغییر نکند)' : 'New password (minimum 8 characters; leave blank to keep current)');
+    if (password === null) return;
+    const body: { displayName: string; email: string; password?: string } = { displayName: displayName.trim(), email: email.trim() };
+    if (password.trim()) body.password = password;
+    await action(item.id, () => authenticatedRequest(`/admin/podcast-accounts/${item.id}`, { method: 'PATCH', body: JSON.stringify(body) }));
+  }
+
   const elevated = identity?.roles.some((role) => role === 'SUPER_ADMIN' || role === 'PLATFORM_ADMIN') ?? false;
   const navigation = useMemo(() => {
     const all: [Section, string][] = [
-      ['overview', 'nav_overview'], ['discovery', 'nav_discovery'], ['users', 'nav_users'], ['podcasts', 'nav_podcasts'], ['episodes', 'nav_episodes'], ['reports', 'nav_reports'], ['audit', 'nav_audit'], ['navigation', 'nav_navigation'], ['appearance', 'nav_appearance'], ['account', 'nav_account']
+      ['overview', 'nav_overview'], ['discovery', 'nav_discovery'], ['users', 'nav_users'], ['podcastAccounts', 'nav_podcast_accounts'], ['podcasts', 'nav_podcasts'], ['episodes', 'nav_episodes'], ['reports', 'nav_reports'], ['audit', 'nav_audit'], ['navigation', 'nav_navigation'], ['appearance', 'nav_appearance'], ['account', 'nav_account']
     ];
     if (!elevated && identity?.canManageAppearance) return all.filter(([key]) => ['appearance', 'account'].includes(key));
-    return all.filter(([key]) => (elevated || !['overview', 'discovery', 'users', 'audit', 'navigation', 'appearance'].includes(key)) && (key !== 'navigation' || identity?.roles.includes('SUPER_ADMIN')) && (key !== 'appearance' || identity?.canManageAppearance));
+    return all.filter(([key]) => (elevated || !['overview', 'discovery', 'users', 'podcastAccounts', 'audit', 'navigation', 'appearance'].includes(key)) && (key !== 'navigation' || identity?.roles.includes('SUPER_ADMIN')) && (key !== 'appearance' || identity?.canManageAppearance));
   }, [elevated, identity?.roles, identity?.canManageAppearance]);
 
   if (!ready || identityLoading) return <main className="admin-page"><div className="admin-loading"><span/>{t('verifyingSecureAdministratorAcce')}</div></main>;
@@ -280,6 +298,8 @@ export function AdminConsole({ locale }: { locale: Locale }) {
     {section === 'discovery' && <PersianPodcastDiscoveryCenter locale={locale} />}
 
     {section === 'users' && <section className="admin-panel"><h2>{t('userManagement')}</h2><input className="admin-search" value={query} onChange={(event) => { setQuery(event.target.value); setPage(1); }} onKeyDown={(event) => { if (event.key === 'Enter' && page > 1) setPage(1); }} placeholder={t('searchByEmailOr')}/><div className="admin-list">{users.map((item) => <div className="admin-row" key={item.id}><span><b>{item.profile?.displayName || item.email}</b><small>{item.email} · {item.status}</small></span><button type="button" disabled={!!busy || item.id === user.id} onClick={() => void action(item.id, () => authenticatedRequest('/admin/users/' + item.id + '/status', { method: 'PATCH', body: JSON.stringify({ status: item.status === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE', reason: 'Admin console action' }) }))}>{item.status === 'ACTIVE' ? (t('suspend')) : (t('reactivate'))}</button></div>)}</div>{!users.length && <p className="admin-empty">{t('noUsersMatchThis')}</p>}<Pagination page={pageInfo.page} pageSize={pageInfo.pageSize} total={pageInfo.total} onPage={setPage} labelPrev={t('previous')} labelNext={t('next')} /></section>}
+
+    {section === 'podcastAccounts' && <section className="admin-panel"><h2>{fa ? 'حساب‌های کاربری پادکست‌ها' : 'Podcast accounts'}</h2><p className="admin-empty">{fa ? 'هر پادکست واردشده یک حساب کاربری مستقل دارد. از این بخش نام، ایمیل، رمز و وضعیت حساب را مدیریت کنید.' : 'Each imported podcast has an independent account. Manage its name, email, password, and status here.'}</p><input className="admin-search" value={query} onChange={(event) => { setQuery(event.target.value); setPage(1); }} placeholder={fa ? 'جست‌وجوی نام پادکست، نام حساب یا ایمیل' : 'Search podcast, account name, or email'} /><div className="admin-list">{podcastAccounts.map((item) => <div className="admin-row" key={item.id}><span><b>{item.profile?.displayName || item.email}</b><small>{item.email} · {item.status}</small><small>{item.podcastsCreated.map((podcast) => podcast.title).join(' · ')}</small></span><span className="admin-actions"><button type="button" disabled={!!busy} onClick={() => void editPodcastAccount(item)}>{fa ? 'ویرایش' : 'Edit'}</button><button type="button" disabled={!!busy} onClick={() => void action(item.id + ':status', () => authenticatedRequest(`/admin/podcast-accounts/${item.id}`, { method: 'PATCH', body: JSON.stringify({ status: item.status === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE' }) }))}>{item.status === 'ACTIVE' ? (fa ? 'غیرفعال' : 'Suspend') : (fa ? 'فعال' : 'Activate')}</button><button type="button" disabled={!!busy} onClick={() => { if (window.confirm(fa ? 'این حساب کاربری حذف شود؟ پادکست حذف نمی‌شود.' : 'Delete this account? The podcast will remain.')) void action(item.id + ':delete', () => authenticatedRequest(`/admin/podcast-accounts/${item.id}`, { method: 'DELETE' })); }}>{fa ? 'حذف' : 'Delete'}</button></span></div>)}</div>{!podcastAccounts.length && <p className="admin-empty">{fa ? 'حساب پادکستی یافت نشد.' : 'No podcast accounts found.'}</p>}<Pagination page={pageInfo.page} pageSize={pageInfo.pageSize} total={pageInfo.total} onPage={setPage} labelPrev={t('previous')} labelNext={t('next')} /></section>}
 
     {section === 'podcasts' && <section className="admin-panel"><h2>{t('podcastModeration')}</h2><label className="admin-filter-label">{t('status')}<select className="admin-search" value={statusFilter} onChange={(event) => { setPage(1); setStatusFilter(event.target.value); }}><option value="">{t('allStatuses')}</option><option value="DRAFT">DRAFT</option><option value="PUBLISHED">PUBLISHED</option><option value="ARCHIVED">ARCHIVED</option></select></label>{podcasts.map((item) => <div className="admin-row" key={item.id}><span><b>{item.title}</b><small>{item.status} · {item._count.episodes} {t('episodes')}{item.isFeatured ? ' · Featured' : ''}</small></span><span className="admin-actions"><button type="button" disabled={!!busy} onClick={() => void action(item.id + 'pub', () => authenticatedRequest('/admin/podcasts/' + item.id + '/status', { method: 'PATCH', body: JSON.stringify({ status: item.status === 'PUBLISHED' ? 'DRAFT' : 'PUBLISHED' }) }))}>{item.status === 'PUBLISHED' ? (t('unpublish')) : (t('publish'))}</button><button type="button" disabled={!!busy} onClick={() => void action(item.id + 'feat', () => authenticatedRequest('/admin/podcasts/' + item.id + '/featured', { method: 'PATCH', body: JSON.stringify({ featured: !item.isFeatured }) }))}>{item.isFeatured ? (t('unfeature')) : (t('feature'))}</button></span></div>)}<Pagination page={pageInfo.page} pageSize={pageInfo.pageSize} total={pageInfo.total} onPage={setPage} labelPrev={t('previous')} labelNext={t('next')} /></section>}
 

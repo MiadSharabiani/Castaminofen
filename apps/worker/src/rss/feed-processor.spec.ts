@@ -39,4 +39,23 @@ describe('RSS normalization helpers', () => {
     expect(query.mock.calls[1]?.[0]).toContain('INSERT INTO podcast_source_identities');
     expect(query.mock.calls[1]?.[1]).toEqual(expect.arrayContaining(['podcast-1', 'apple-podcasts', '123']));
   });
+
+  it('creates a dedicated account for a podcast without a creator', async () => {
+    const query = vi.fn()
+      .mockResolvedValueOnce({ rows: [{ createdByUserId: null }] })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] });
+
+    await feedTestHelpers.ensurePodcastAccount(
+      { query } as never,
+      'podcast-1',
+      'Podcast One'
+    );
+
+    expect(query.mock.calls[1]?.[0]).toContain('INSERT INTO users');
+    expect(query.mock.calls[2]?.[0]).toContain('INSERT INTO user_profiles');
+    expect(query.mock.calls[3]?.[0]).toContain('UPDATE podcasts');
+    expect(query.mock.calls[3]?.[1]).toEqual(['podcast-1', expect.stringContaining('@podcasts.castaminofen.com')]);
+  });
 });

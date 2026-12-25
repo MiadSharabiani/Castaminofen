@@ -1,4 +1,6 @@
 import { Inject, BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { argon2id, hash } from 'argon2';
+import type { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../database/prisma.service';
 
 @Injectable()
@@ -31,6 +33,111 @@ export class AdminService {
     const where = { deletedAt: null, ...(query ? { OR: [{ email: { contains: query, mode: 'insensitive' as const } }, { profile: { is: { displayName: { contains: query, mode: 'insensitive' as const } } } }] } : {}) };
     const [items, total] = await Promise.all([this.prisma.user.findMany({ where, orderBy: { createdAt: 'desc' }, skip, take, select: { id: true, email: true, status: true, emailVerifiedAt: true, lastLoginAt: true, createdAt: true, profile: { select: { displayName: true, handle: true, avatarKey: true } }, globalRoles: { select: { role: { select: { key: true, name: true } } } } } }), this.prisma.user.count({ where })]);
     return { items, page, pageSize: take, total };
+  }
+  async listPodcastAccounts(page = 1, query?: string) {
+    const take = 25, skip = (Math.max(1, page) - 1) * take;
+    const normalized = query?.trim();
+    const where = {
+      deletedAt: null,
+      podcastsCreated: { some: { deletedAt: null } },
+      ...(normalized ? { OR: [
+        { email: { contains: normalized, mode: 'insensitive' as const } },
+        { profile: { is: { displayName: { contains: normalized, mode: 'insensitive' as const } } } },
+        { podcastsCreated: { some: { title: { contains: normalized, mode: 'insensitive' as const }, deletedAt: null } } }
+      ] } : {})
+    };
+    const [items, total] = await Promise.all([
+      this.prisma.user.findMany({
+        where,
+        orderBy: { updatedAt: 'desc' },
+        skip,
+        take,
+        select: {
+          id: true, email: true, status: true, emailVerifiedAt: true, createdAt: true, updatedAt: true,
+          profile: { select: { displayName: true, handle: true } },
+          podcastsCreated: { where: { deletedAt: null }, select: { id: true, title: true, slug: true } }
+        }
+      }),
+      this.prisma.user.count({ where })
+    ]);
+    return { items, page, pageSize: take, total };
+  }
+  async updatePodcastAccount(actorId: string, userId: string, input: { displayName?: string; email?: string; password?: string; status?: 'ACTIVE' | 'SUSPENDED' }) {
+    const target = await this.prisma.user.findFirst({
+      where: { id: userId, deletedAt: null, podcastsCreated: { some: { deletedAt: null } } },
+      select: { id: true, email: true, emailNormalized: true, status: true, profile: { select: { displayName: true } } }
+    });
+    if (!target) throw new NotFoundException('Podcast account not found');
+    const displayName = input.displayName?.trim();
+    const email = input.email?.trim();
+    const password = input.password;
+    if (!displayName && !email && !password && !input.status) throw new BadRequestException('No account changes were provided');
+    if (displayName === '') throw new BadRequestException('Display name cannot be empty');
+    if (email === '') throw new BadRequestException('Email cannot be empty');
+    const emailNormalized = email?.toLowerCase();
+    if (emailNormalized && emailNormalized !== target.emailNormalized) {
+      const existing = await this.prisma.user.findUnique({ where: { emailNormalized }, select: { id: true } });
+      if (existing && existing.id !== userId) throw new BadRequestException('Email is already in use');
+    }
+    const data: Prisma.UserUpdateInput = {};
+    if (displayName) data.profile = { update: { displayName } };
+    if (emailNormalized) data.email = email!;
+    if (emailNormalized) data.emailNormalized = emailNormalized;
+    if (emailNormalized) data.emailVerifiedAt = new Date();
+    if (password) {
+      data.passwordHash = await hash(password, { type: argon2id, memoryCost: 19456, timeCost: 2, parallelism: 1 });
+      data.passwordChangedAt = new Date();
+    }
+    if (input.status) data.status = input.status;
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const item = await tx.user.update({
+        where: { id: userId },
+        data,
+        select: { id: true, email: true, status: true, profile: { select: { displayName: true, handle: true } } }
+      });
+      if (input.status === 'SUSPENDED') {
+        await tx.accountSession.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: new Date(), revokeReason: 'admin_podcast_account_suspension' } });
+      }
+      await tx.auditLog.create({
+        data: {
+          actorUserId: actorId,
+          action: 'admin.podcast_account_updated',
+          targetType: 'podcast_account',
+          targetId: userId,
+          metadata: {
+            changed: {
+              displayName: Boolean(displayName),
+              email: Boolean(emailNormalized),
+              password: Boolean(password),
+              status: input.status ?? null
+            }
+          }
+        }
+      });
+      return item;
+    });
+    return updated;
+  }
+  async deletePodcastAccount(actorId: string, userId: string) {
+    const target = await this.prisma.user.findFirst({
+      where: { id: userId, deletedAt: null, podcastsCreated: { some: { deletedAt: null } } },
+      select: { id: true, status: true }
+    });
+    if (!target) throw new NotFoundException('Podcast account not found');
+    await this.prisma.$transaction(async (tx) => {
+      await tx.user.update({ where: { id: userId }, data: { status: 'DELETED', deletedAt: new Date() } });
+      await tx.accountSession.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: new Date(), revokeReason: 'admin_podcast_account_deleted' } });
+      await tx.auditLog.create({
+        data: {
+          actorUserId: actorId,
+          action: 'admin.podcast_account_deleted',
+          targetType: 'podcast_account',
+          targetId: userId,
+          metadata: { previousStatus: target.status }
+        }
+      });
+    });
+    return { deleted: true };
   }
   async setUserStatus(actorId: string, userId: string, status: 'ACTIVE' | 'SUSPENDED', reason?: string) {
     if (actorId === userId) throw new BadRequestException('Administrators cannot change their own account status');

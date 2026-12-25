@@ -48,6 +48,66 @@ describe('AdminService administrator protection', () => {
   });
 });
 
+describe('AdminService podcast accounts', () => {
+  it('lists only users linked to podcasts', async () => {
+    const prisma = {
+      user: {
+        findMany: vi.fn().mockResolvedValue([{ id: 'account-1', email: 'podcast-1@example.test', status: 'ACTIVE', podcastsCreated: [{ id: 'podcast-1', title: 'Podcast One', slug: 'podcast-one' }] }]),
+        count: vi.fn().mockResolvedValue(1)
+      }
+    };
+    const service = new AdminService(prisma as never);
+
+    await expect(service.listPodcastAccounts(1)).resolves.toMatchObject({ total: 1, items: [{ id: 'account-1' }] });
+    expect(prisma.user.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ podcastsCreated: { some: { deletedAt: null } } })
+    }));
+  });
+
+  it('updates podcast account display name and status', async () => {
+    const tx = {
+      user: {
+        update: vi.fn().mockResolvedValue({ id: 'account-1', email: 'podcast-1@example.test', status: 'SUSPENDED', profile: { displayName: 'Podcast One', handle: 'podcast-1' } })
+      },
+      accountSession: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+      auditLog: { create: vi.fn().mockResolvedValue({ id: 'audit-1' }) }
+    };
+    const prisma = {
+      user: {
+        findFirst: vi.fn().mockResolvedValue({ id: 'account-1', email: 'podcast-1@example.test', emailNormalized: 'podcast-1@example.test', status: 'ACTIVE', profile: { displayName: 'Old name' } }),
+        findUnique: vi.fn()
+      },
+      $transaction: vi.fn(async (callback: (transaction: typeof tx) => unknown) => callback(tx))
+    };
+    const service = new AdminService(prisma as never);
+
+    await expect(service.updatePodcastAccount('admin-1', 'account-1', { displayName: 'Podcast One', status: 'SUSPENDED' }))
+      .resolves.toMatchObject({ status: 'SUSPENDED' });
+    expect(tx.user.update).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ profile: { update: { displayName: 'Podcast One' } }, status: 'SUSPENDED' })
+    }));
+    expect(tx.accountSession.updateMany).toHaveBeenCalled();
+  });
+
+  it('soft deletes a podcast account', async () => {
+    const tx = {
+      user: { update: vi.fn().mockResolvedValue({ id: 'account-1' }) },
+      accountSession: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+      auditLog: { create: vi.fn().mockResolvedValue({ id: 'audit-1' }) }
+    };
+    const prisma = {
+      user: { findFirst: vi.fn().mockResolvedValue({ id: 'account-1', status: 'ACTIVE' }) },
+      $transaction: vi.fn(async (callback: (transaction: typeof tx) => unknown) => callback(tx))
+    };
+    const service = new AdminService(prisma as never);
+
+    await expect(service.deletePodcastAccount('admin-1', 'account-1')).resolves.toEqual({ deleted: true });
+    expect(tx.user.update).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ status: 'DELETED', deletedAt: expect.any(Date) })
+    }));
+  });
+});
+
 
 describe('AdminService delegated section-heading settings', () => {
   it('allows a granted user to update only a supported section-heading style', async () => {

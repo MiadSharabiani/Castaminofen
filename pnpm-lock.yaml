@@ -193,6 +193,9 @@ importers:
 
   apps/worker:
     dependencies:
+      argon2:
+        specifier: 0.44.0
+        version: 0.44.0
       bullmq:
         specifier: 5.58.5
         version: 5.58.5

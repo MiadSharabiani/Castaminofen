@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { argon2id, hash } from 'argon2';
 import { XMLParser } from 'fast-xml-parser';
 import type { Pool, PoolClient } from 'pg';
 import { safeHttpFetch } from '../discovery/secure-http';
@@ -63,7 +64,8 @@ export const feedTestHelpers = {
   parseDuration: duration,
   validateHttpUrl: safeHttpUrl,
   createSlug: slug,
-  preserveSourceIdentity
+  preserveSourceIdentity,
+  ensurePodcastAccount
 };
 
 export interface FeedJob { url: string; canonicalUrl: string; source?: string; candidateId?: string; }
@@ -84,6 +86,37 @@ async function preserveSourceIdentity(client: PoolClient, job: FeedJob, podcastI
      ON CONFLICT ("provider","externalId") DO UPDATE SET
        "podcastId"=EXCLUDED."podcastId","externalUrl"=EXCLUDED."externalUrl","feedUrl"=EXCLUDED."feedUrl","updatedAt"=now()`,
     [randomUUID(), podcastId, row.provider, row.externalId, row.externalUrl, row.feedUrl]
+  );
+}
+
+async function ensurePodcastAccount(client: PoolClient | Pool, podcastId: string, displayName: string): Promise<void> {
+  const current = await client.query<{ createdByUserId: string | null }>(
+    `SELECT "createdByUserId" FROM podcasts WHERE id=$1`,
+    [podcastId]
+  );
+  if (current.rows[0]?.createdByUserId) return;
+
+  const accountId = randomUUID();
+  const suffix = digest(podcastId).slice(0, 20);
+  const email = `podcast-${podcastId}@podcasts.castaminofen.com`.toLowerCase();
+  const handle = `podcast-${suffix}`;
+  const passwordHash = await hash(randomUUID(), { type: argon2id, memoryCost: 19456, timeCost: 2, parallelism: 1 });
+  await client.query(
+    `INSERT INTO users ("id","email","emailNormalized","passwordHash","status","emailVerifiedAt","passwordChangedAt","createdAt","updatedAt")
+     VALUES ($1,$2,$3,$4,'ACTIVE',now(),now(),now(),now())
+     ON CONFLICT ("emailNormalized") DO NOTHING`,
+    [accountId, email, email, passwordHash]
+  );
+  await client.query(
+    `INSERT INTO user_profiles ("userId","displayName","handle","visibility","locale","timezone","createdAt","updatedAt")
+     SELECT id,$1,$2,'PUBLIC','fa','UTC',now(),now() FROM users WHERE "emailNormalized"=$3
+     ON CONFLICT ("userId") DO NOTHING`,
+    [displayName.slice(0, 80), handle, email]
+  );
+  await client.query(
+    `UPDATE podcasts SET "createdByUserId"=(SELECT id FROM users WHERE "emailNormalized"=$2),"updatedAt"=now()
+     WHERE id=$1 AND "createdByUserId" IS NULL`,
+    [podcastId, email]
   );
 }
 
@@ -173,6 +206,7 @@ export async function processFeed(pool: Pool, job: FeedJob): Promise<Record<stri
         [currentPodcastId, feedTitle.slice(0,180), feedDescription, language, feedAuthor, website, image, podcastExplicit]
       );
     }
+    await ensurePodcastAccount(client, currentPodcastId, feedTitle);
     await preserveSourceIdentity(client, job, currentPodcastId);
     const normalizedCategories = categoryNames.length ? categoryNames : (language.toLowerCase().startsWith('fa') ? ['فارسی'] : []);
     for (const categoryName of normalizedCategories) {
@@ -271,6 +305,7 @@ export async function processFeed(pool: Pool, job: FeedJob): Promise<Record<stri
         [placeholderPodcastId,sourceTitle,sourceSlug]
       );
       const podcastRow = await pool.query(`SELECT id FROM podcasts WHERE "slug"=$1`,[sourceSlug]);
+      await ensurePodcastAccount(pool, podcastRow.rows[0].id as string, sourceTitle);
       const placeholderFeedId = randomUUID();
       const feedRow = await pool.query(
         `INSERT INTO podcast_feeds ("id","podcastId","url","canonicalUrl","lastFetchedAt","nextFetchAt","lastError","createdAt","updatedAt")
