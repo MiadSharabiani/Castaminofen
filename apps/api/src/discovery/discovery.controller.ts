@@ -5,7 +5,7 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { AccessTokenGuard, type AuthenticatedRequest } from '../common/guards/access-token.guard';
 import { AdminRolesGuard } from '../common/guards/admin-roles.guard';
 import { RequireAdminRoles } from '../common/decorators/require-admin-roles.decorator';
-import type {
+import {
   CandidateQueryDto, CreateDiscoverySourceDto, DecisionDto, ManualDiscoveryDto,
   MergeDuplicateDto, ReclassifyDto, RunDiscoveryDto, UpdateDiscoverySourceDto
 } from './discovery.dto';
