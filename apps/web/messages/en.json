@@ -612,13 +612,16 @@
     "searchPodcastsEpisodesPeople": "Search podcasts, episodes, people & groups…"
   },
   "homePersonal": {
+    "quickAccess": "Quick access",
     "pickUpWhereYou": "PICK UP WHERE YOU LEFT OFF",
     "continueListening": "Continue listening",
     "library": "Library",
     "startAnEpisodeAnd": "Start an episode and your progress will appear here.",
     "basedOnYourListening": "BASED ON YOUR LISTENING",
     "recommended": "Recommended",
-    "followAndListenSo": "Follow and listen so recommendations can take shape."
+    "followAndListenSo": "Follow and listen so recommendations can take shape.",
+    "podcast": "Podcast",
+    "episodes": "episodes"
   },
   "listenerActions": {
     "signInToFollow": "Sign in to follow",
@@ -1029,6 +1032,9 @@
     "community": "Podcast community",
     "library": "AUDIO LIBRARY",
     "allEpisodes": "All episodes",
+    "featuredEpisode": "Featured episode",
+    "similarContent": "Similar podcasts",
+    "similarContentUnavailable": "A real similarity service is not connected yet.",
     "noEpisodes": "No published episodes yet.",
     "listenTo": "Listen to {title}."
   },
@@ -1066,6 +1072,8 @@
     "trendingAppearsOnceVerified": "Trending appears once verified listening data is available.",
     "madeByListeners": "MADE BY LISTENERS",
     "publicPlaylists": "Public playlists",
+    "popularCreators": "Popular creators",
+    "voicesToFollow": "Voices to follow",
     "noPublicPlaylistsHave": "No public playlists have been shared yet.",
     "justPublished": "JUST PUBLISHED",
     "latestEpisodes": "Latest episodes",

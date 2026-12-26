@@ -612,13 +612,16 @@
     "searchPodcastsEpisodesPeople": "جستجو در پادکست‌ها، قسمت‌ها، کاربران و گروه‌ها…"
   },
   "homePersonal": {
+    "quickAccess": "دسترسی سریع",
     "pickUpWhereYou": "ادامه از همان‌جا",
     "continueListening": "ادامه شنیدن",
     "library": "کتابخانه",
     "startAnEpisodeAnd": "با شروع پخش یک قسمت، پیشرفت شما اینجا نمایش داده می‌شود.",
     "basedOnYourListening": "بر اساس شنیدن شما",
     "recommended": "پیشنهادی برای شما",
-    "followAndListenSo": "با دنبال‌کردن و شنیدن، پیشنهادهای مرتبط شکل می‌گیرند."
+    "followAndListenSo": "با دنبال‌کردن و شنیدن، پیشنهادهای مرتبط شکل می‌گیرند.",
+    "podcast": "پادکست",
+    "episodes": "قسمت"
   },
   "listenerActions": {
     "signInToFollow": "برای دنبال‌کردن وارد شوید",
@@ -1029,6 +1032,9 @@
     "community": "انجمن شنوندگان این پادکست",
     "library": "کتابخانه صوتی",
     "allEpisodes": "تمام قسمت‌ها",
+    "featuredEpisode": "قسمت ویژه",
+    "similarContent": "پادکست‌های مشابه",
+    "similarContentUnavailable": "سرویس محتوای مشابه هنوز به دادهٔ واقعی متصل نشده است.",
     "noEpisodes": "هنوز قسمتی منتشر نشده است.",
     "listenTo": "«{title}» را بشنوید."
   },
@@ -1066,6 +1072,8 @@
     "trendingAppearsOnceVerified": "با شکل‌گیری داده‌های شنیدن، محبوب‌ترین قسمت‌ها نمایش داده می‌شوند.",
     "madeByListeners": "ساخته‌شده توسط شنوندگان",
     "publicPlaylists": "پلی‌لیست‌های عمومی",
+    "popularCreators": "سازندگان محبوب",
+    "voicesToFollow": "صداهایی برای دنبال‌کردن",
     "noPublicPlaylistsHave": "هنوز پلی‌لیست عمومی منتشر نشده است.",
     "justPublished": "تازه منتشرشده",
     "latestEpisodes": "قسمت‌های تازه",
