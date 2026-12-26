@@ -1,154 +1,95 @@
-"use client";
+'use client';
 
-import { useEffect, useState } from "react";
-import { authenticatedRequest } from "@/lib/auth-api";
-import { useAuthStore } from "@/lib/auth-store";
-import type { CatalogPodcast } from "@/lib/catalog";
-import { useTranslations } from "next-intl";
-import {
-  SectionBuilder,
-  type ContinueListeningItem,
-  type QuickAccessItem,
-} from "@/components/discovery";
+import Link from 'next/link';
+import { useEffect, useState } from 'react';
+import { EpisodeCard } from '@/components/episode-card';
+import { PodcastCard } from '@/components/podcast-card';
+import { authenticatedRequest } from '@/lib/auth-api';
+import { useAuthStore } from '@/lib/auth-store';
+import type { CatalogPodcast } from '@/lib/catalog';
+import { useTranslations } from 'next-intl';
 
-type DashboardData = {
-  continueListening: ContinueListeningItem[];
-  favorites: {
-    episode: {
-      id: string;
-      title: string;
-      podcast: { title: string; slug: string; coverImageUrl?: string | null };
-    };
-  }[];
-  subscriptions: {
-    podcast: {
-      id: string;
-      title: string;
-      slug: string;
-      coverImageUrl?: string | null;
-      author?: string | null;
-    };
-  }[];
-  playlists: {
-    id: string;
-    title: string;
-    slug: string;
-    _count: { items: number };
-  }[];
+type ContinueItem = {
+  id: string;
+  positionSeconds: number;
+  episode: { id: string; title: string; durationSeconds?: number | null; imageUrl?: string | null; podcast: { title: string; slug: string; coverImageUrl?: string | null; author?: string | null } };
 };
 
-export function HomePersonal({ locale }: { locale: "en" | "fa" }) {
-  const t = useTranslations("homePersonal");
-
+export function HomePersonal({ locale }: { locale: 'en' | 'fa' }) {
+  const t = useTranslations('homePersonal');
+  
   const ready = useAuthStore((state) => state.initialized);
   const user = useAuthStore((state) => state.user);
-  const [continueItems, setContinueItems] = useState<ContinueListeningItem[]>(
-    [],
-  );
+  const [continueItems, setContinueItems] = useState<ContinueItem[]>([]);
   const [recommended, setRecommended] = useState<CatalogPodcast[]>([]);
-  const [quickAccess, setQuickAccess] = useState<QuickAccessItem[]>([]);
   const [loaded, setLoaded] = useState(false);
-  const [loadError, setLoadError] = useState(false);
-
-  const load = async (isActive: () => boolean = () => true) => {
-    setLoadError(false);
-    setLoaded(false);
-    try {
-      const [dashboard, recs] = await Promise.all([
-        authenticatedRequest<DashboardData>("/listener/dashboard"),
-        authenticatedRequest<{ items: CatalogPodcast[] }>(
-          "/listener/recommendations",
-        ),
-      ]);
-      if (!isActive()) return;
-      setContinueItems(dashboard.continueListening ?? []);
-      setRecommended(recs.items ?? []);
-      setQuickAccess([
-        ...(dashboard.subscriptions ?? []).slice(0, 2).map((item) => ({
-          id: `podcast-${item.podcast.id}`,
-          title: item.podcast.title,
-          subtitle: item.podcast.author ?? t("podcast"),
-          href: `/${locale}/podcasts/${item.podcast.slug}`,
-          artworkUrl: item.podcast.coverImageUrl ?? null,
-          kind: "podcast" as const,
-        })),
-        ...(dashboard.favorites ?? []).slice(0, 2).map((item) => ({
-          id: `episode-${item.episode.id}`,
-          title: item.episode.title,
-          subtitle: item.episode.podcast.title,
-          href: `/${locale}/episodes/${item.episode.id}`,
-          artworkUrl: item.episode.podcast.coverImageUrl ?? null,
-          kind: "episode" as const,
-        })),
-        ...(dashboard.playlists ?? []).slice(0, 2).map((item) => ({
-          id: `playlist-${item.id}`,
-          title: item.title,
-          subtitle: `${item._count.items} ${t("episodes")}`,
-          href: `/${locale}/library/playlists/${item.id}`,
-          kind: "playlist" as const,
-        })),
-      ]);
-    } catch {
-      if (isActive()) setLoadError(true);
-    } finally {
-      if (isActive()) setLoaded(true);
-    }
-  };
 
   useEffect(() => {
-    if (!ready || !user) {
-      setLoaded(true);
-      return;
-    }
+    if (!ready || !user) { setLoaded(true); return; }
     let active = true;
-    void load(() => active);
-    return () => {
-      active = false;
-    };
+    Promise.all([
+      authenticatedRequest<{ continueListening: ContinueItem[] }>('/listener/dashboard').catch(() => ({ continueListening: [] })),
+      authenticatedRequest<{ items: CatalogPodcast[] }>('/listener/recommendations').catch(() => ({ items: [] }))
+    ]).then(([dashboard, recs]) => {
+      if (!active) return;
+      setContinueItems(dashboard.continueListening ?? []);
+      setRecommended(recs.items ?? []);
+    }).finally(() => { if (active) setLoaded(true); });
+    return () => { active = false; };
   }, [ready, user?.id]);
 
   if (!ready || !user) return null;
 
-  const configs = [
-    {
-      id: "home-quick-access",
-      type: "quick-access",
-      enabled: true,
-      order: 1,
-      title: t("quickAccess"),
-      href: `/${locale}/library`,
-      actionLabel: t("library"),
-    },
-    {
-      id: "home-continue-listening",
-      type: "continue-listening",
-      enabled: true,
-      order: 2,
-      title: t("continueListening"),
-      subtitle: t("pickUpWhereYou"),
-      href: `/${locale}/library`,
-      actionLabel: t("library"),
-    },
-    {
-      id: "home-made-for-you",
-      type: "made-for-you",
-      enabled: true,
-      order: 3,
-      title: t("recommended"),
-      subtitle: t("basedOnYourListening"),
-    },
-  ];
-
   return (
-    <SectionBuilder
-      configs={configs}
-      locale={locale}
-      quickAccess={quickAccess}
-      continueListening={continueItems}
-      podcasts={recommended}
-      loading={!loaded}
-      error={loadError}
-      onRetry={() => void load()}
-    />
+    <>
+      <section className="section-block">
+        <div className="section-heading compact">
+          <div>
+            <div className="eyebrow muted">{t('pickUpWhereYou')}</div>
+            <h2>{t('continueListening')}</h2>
+          </div>
+          <Link href={`/${locale}/library`} className="section-count">{t('library')}</Link>
+        </div>
+        {!loaded ? <div className="media-rail media-rail--episodes"><EpisodeCard locale={locale} variant="skeleton" /></div> : continueItems.length ? (
+          <div className="media-rail media-rail--episodes">
+            {continueItems.slice(0, 8).map((item) => (
+              <EpisodeCard
+                key={item.id}
+                locale={locale}
+                episode={{
+                  id: item.episode.id,
+                  title: item.episode.title,
+                  durationSeconds: item.episode.durationSeconds,
+                  imageUrl: item.episode.imageUrl,
+                  podcast: item.episode.podcast
+                }}
+                progress={item.episode.durationSeconds ? item.positionSeconds / item.episode.durationSeconds : 0.15}
+              />
+            ))}
+          </div>
+        ) : (
+          <div className="empty-state">
+            <p>{t('startAnEpisodeAnd')}</p>
+          </div>
+        )}
+      </section>
+      <section className="section-block">
+        <div className="section-heading compact">
+          <div>
+            <div className="eyebrow muted">{t('basedOnYourListening')}</div>
+            <h2>{t('recommended')}</h2>
+          </div>
+        </div>
+        {!loaded ? <div className="media-rail"><PodcastCard locale={locale} variant="skeleton" /></div> : recommended.length ? (
+          <div className="media-rail">
+            {recommended.slice(0, 8).map((podcast) => <PodcastCard key={podcast.id} podcast={podcast} locale={locale} />)}
+          </div>
+        ) : (
+          <div className="empty-state">
+            <p>{t('followAndListenSo')}</p>
+          </div>
+        )}
+      </section>
+    </>
   );
 }
